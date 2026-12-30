@@ -1,0 +1,36 @@
+# mod-everember
+
+Things that were never in the game, for a Conquest of Azeroth server (AzerothCore 3.3.5a).
+
+**Veiled relics.** A slain creature sometimes leaves one. From that moment a language model writes what it was: from this
+creature, this place, for your class. A few seconds later you can unveil it with a right-click.
+
+**The Everember Reliquary.** Every character owns it: the button on the minimap, or `/reliquary`. Lay in two to four things,
+anything but quest items, mounts and companions.
+
+- *Gentle flame:* the same things always make the same thing, for everyone on the realm. It is written into your Book of
+  Embers, sorted as a tree: Weapons, Daggers, the recipe, and below it every recipe that adds one more thing.
+- *Blazing flame:* something better, something odd, or only ash. Each result is one of a kind. Everember Ash feeds the
+  blaze and betters the odds; it is no ingredient.
+
+The model decides freely what a thing is like: name, story, looks, stats, a curse, companions that walk and fight beside
+you while you wear it, a creature's shape, any fair spell in the game, a change of size. The realm measures the strength.
+
+## Needs
+
+- mod-ollama-chat-coa with a language model. Without an answer nothing new is made and nothing is lost.
+- The add-on in `client/AddOns` for the window and the book. AFK Realm hands it out.
+- No core patch and no client patch: the server tells the client about each item as it is made.
+
+## For game masters
+
+| Command | |
+|---|---|
+| `.everember relic` | a veiled relic of the selected creature, to try it out |
+| `.everember find <letters>` | made items by name, the newest first |
+| `.everember info <number or link>` | what an item is made of, and its recipe |
+| `.everember delete <number or link>` | takes this item from everyone and forgets its recipe |
+| `.everember reset confirm` | takes every made item from everyone and forgets all recipes |
+
+Characters who are offline lose deleted items when they log in; mail, auctions and guild banks are cleaned at the next start.
+Do not remove the module while people carry made items: the server deletes items it does not know.

@@ -1,0 +1,70 @@
+[worldserver]
+
+########################################
+# mod-everember
+########################################
+#
+#    Everember.Enable
+#        Description: Slain creatures may leave a veiled relic: an item nobody has seen before, written by the language
+#                     model of mod-ollama-chat-coa from what the creature and the place were. And every character has
+#                     the Everember Reliquary, which melts two to four things into one new one.
+#                     Off: nothing new is made; items already made stay as they are.
+#        Default:     1
+
+Everember.Enable = 1
+
+#    Everember.Relics
+#    Everember.Reliquary
+#        Description: Each half on its own.
+#        Default:     1
+
+Everember.Relics = 1
+Everember.Reliquary = 1
+
+#    Everember.Chance.Normal
+#    Everember.Chance.Elite
+#    Everember.Chance.Rare
+#    Everember.Chance.Boss
+#        Description: Chance in percent that a creature leaves a relic. Nothing from creatures ten or more levels below.
+#        Default:     1.5, 5, 25, 40
+
+Everember.Chance.Normal = 1.5
+Everember.Chance.Elite = 5
+Everember.Chance.Rare = 25
+Everember.Chance.Boss = 40
+
+#    Everember.Magic.Uncommon
+#    Everember.Magic.Rare
+#    Everember.Magic.Epic
+#        Description: Chance in percent that a green, blue or purple relic holds magic: a companion, a shape, a spell or a
+#                     change of size, as the language model sees fit (legendary ones always do). What comes out of the
+#                     reliquary may always hold some; how much depends on its quality.
+#        Default:     15, 45, 80
+
+Everember.Magic.Uncommon = 15
+Everember.Magic.Rare = 45
+Everember.Magic.Epic = 80
+
+#    Everember.Companions
+#        Description: The most companions of one kind that may walk with a hero (1 to 8).
+#        Default:     4
+
+Everember.Companions = 4
+
+#    Everember.Heirloom
+#        Description: Chance in percent that a relic is an heirloom that grows with its owner.
+#        Default:     1
+
+Everember.Heirloom = 1
+
+#    Everember.PerMinute
+#        Description: How many new combinations one character may try in a minute (each asks the language model).
+#        Default:     6
+
+Everember.PerMinute = 6
+
+#    Everember.Tone
+#        Description: How the texts sound; goes into the request to the language model as it stands.
+#        Default:     "a dry, dark sense of humour now and then"
+
+Everember.Tone = "a dry, dark sense of humour now and then"

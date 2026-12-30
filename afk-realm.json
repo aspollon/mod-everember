@@ -1,0 +1,13 @@
+{
+  "about": "Read by AFK Realm (https://github.com/aspollon/AFK-Realm) when it builds the server. The items are named and described by mod-ollama-chat-coa's language model; without it nothing new is made.",
+  "requires": [
+    "mod-ollama-chat-coa"
+  ],
+  "patches": [],
+  "settings": [],
+  "client": {
+    "addons": [
+      "client/AddOns/Everember"
+    ]
+  }
+}
