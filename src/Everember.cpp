@@ -115,6 +115,17 @@ namespace
         return type == ITEM_MOD_ATTACK_POWER ? 0.5f : type == ITEM_MOD_SPELL_POWER ? 0.85f : type == ITEM_MOD_MANA_REGENERATION ? 2.0f : 1.0f;
     }
 
+    // A power that stacks has to come again before it has run out, or it never holds more than one: twice in its duration
+    // (a new application renews it). 0: does not stack, or is too short to build on. Asked for each time, so the things
+    // made before keep up too.
+    uint32 StackPace(int32 spell)
+    {
+        SpellInfo const* s = spell > 0 ? sSpellMgr->GetSpellInfo(uint32(spell)) : nullptr;
+        if (!s || s->StackAmount < 2 || s->GetMaxDuration() < 10 * IN_MILLISECONDS)
+            return 0;
+        return uint32(s->GetMaxDuration()) / 2;
+    }
+
     // The donor says how much, the model said what: its points go into the stats that were asked for. A curse takes from
     // one stat and pays for the others.
     void Restat(ItemTemplate& t, Made const& m)
@@ -209,6 +220,7 @@ namespace
         }
         if (m.spell)
         {
+            uint32 const pace = m.trigger == ITEM_SPELLTRIGGER_ON_USE || m.ppm > 0 ? StackPace(m.spell) : 0;
             // the power goes into the first free place; a donor's own powers stay (its stats often are such spells)
             for (auto& s : t->Spells)
                 if (s.SpellId <= 0)
@@ -216,8 +228,8 @@ namespace
                     s.SpellId = m.spell;
                     s.SpellTrigger = m.trigger;
                     s.SpellCharges = 0;
-                    s.SpellPPMRate = m.ppm;
-                    s.SpellCooldown = m.trigger == ITEM_SPELLTRIGGER_ON_USE ? int32(m.cooldown) : -1;
+                    s.SpellPPMRate = pace ? std::min(6.0f, 60.0f * IN_MILLISECONDS / pace) : m.ppm;
+                    s.SpellCooldown = m.trigger == ITEM_SPELLTRIGGER_ON_USE ? int32(pace ? pace : m.cooldown) : -1;
                     s.SpellCategory = 0;
                     s.SpellCategoryCooldown = -1;
                     break;
