@@ -2165,6 +2165,10 @@ public:
     {
         if (!item || item->GetEntry() != RELIC)
             return true;
+        // The client has locked the thing and waits for its loot window; until it hears that there is none, it loots
+        // nothing else, corpses included.
+        p->SendEquipError(EQUIP_ERR_NONE, item, nullptr);
+        p->SendLootRelease(item->GetGUID());
         Leave({ Note::OPEN, p->GetGUID(), item->GetGUID(), 0, "" });
         return false;
     }

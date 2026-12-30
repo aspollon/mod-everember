@@ -3,7 +3,7 @@
 ## Notes: Melt two to four things into one that never existed before, and keep a book of what you found. /reliquary
 ## Notes-deDE: Verschmilz zwei bis vier Dinge zu etwas, das es noch nie gab, und führe ein Buch über deine Funde. /reliquary
 ## Author: aspollon
-## Version: 0.4
+## Version: 0.5
 ## SavedVariablesPerCharacter: EveremberDB
 Everember.lua
 Book.lua
