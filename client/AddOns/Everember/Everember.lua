@@ -235,6 +235,32 @@ go.text:SetPoint("CENTER")
 go:SetScript("OnEnter", function(self) if self:IsEnabled() == 1 then self.text:SetTextColor(1, 1, 0.85) end end)
 go:SetScript("OnLeave", function(self) Redraw() end)
 
+-- ---- the embers, like coal under the fire -------------------------------------------------------------------------
+E.embers, E.most, E.gentle, E.blaze = 0, 500, 10, 30
+local function Cost() return E.blazing and E.blaze or E.gentle end
+local coal = CreateFrame("StatusBar", nil, f)
+coal:SetSize(300 * SCALE, 24 * SCALE)
+At(coal, 394, 874)
+coal:EnableMouse(true)
+coal:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+coal:SetStatusBarColor(1, 0.42, 0.08)
+coal.back = coal:CreateTexture(nil, "BACKGROUND")
+coal.back:SetAllPoints()
+coal.back:SetTexture(0.1, 0.05, 0.03, 0.9)
+coal.need = coal:CreateTexture(nil, "OVERLAY")
+coal.need:SetTexture(1, 0.9, 0.6, 0.9)
+coal.need:SetSize(2, 24 * SCALE)
+coal.text = coal:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+coal.text:SetPoint("CENTER", 0, 1)
+coal:SetScript("OnEnter", function(self)
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:AddLine("Embers", 1, 0.6, 0.25)
+  GameTooltip:AddLine("They keep the reliquary burning. A gentle flame uses " .. E.gentle .. ", a blazing one " .. E.blaze .. ".", 1, 1, 1, true)
+  GameTooltip:AddLine("Slain foes leave them; the mightier the foe, the more. They fall into the fire by themselves.", 1, 0.82, 0, true)
+  GameTooltip:Show()
+end)
+coal:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
 local function Burn()
   local out = { "BURN", E.blazing and 1 or 0, E.blazing and E.ash or 0 }
   for _, p in ipairs(places) do if p.id then tinsert(out, p.bag) tinsert(out, p.slot) end end
@@ -274,6 +300,16 @@ function Redraw()
   E.ash = math.min(E.ash or 0, GetItemCount(ASH))
   flame.icon:SetTexture(E.blazing and "Interface\\Icons\\Spell_Fire_Immolation" or "Interface\\Icons\\Spell_Fire_Fire")
   flame.label:SetText(E.blazing and "Blazing" or "Gentle")
+  if E.gentle + E.blaze > 0 then
+    coal:Show()
+    coal:SetMinMaxValues(0, E.most)
+    coal:SetValue(E.embers)
+    coal.text:SetText(E.embers .. " / " .. E.most .. " Embers")
+    coal.need:ClearAllPoints()
+    coal.need:SetPoint("CENTER", coal, "LEFT", 300 * SCALE * math.min(1, Cost() / E.most), 0)
+  else
+    coal:Hide()
+  end
   ash.icon:SetDesaturated(E.ash == 0)
   ash.label:SetText(E.ash .. " Ash")
   fire.icon:SetTexture(E.result and (GetItemIcon(E.result) or "Interface\\Icons\\INV_Misc_QuestionMark") or nil)
@@ -284,8 +320,9 @@ function Redraw()
     word:SetText("The embers are thinking.")
   else
     go.text:SetText("Combine")
-    if n >= 2 then go:Enable() go.text:SetTextColor(1, 0.87, 0.56) else go:Disable() go.text:SetTextColor(0.6, 0.5, 0.35) end
-    word:SetText(E.word or (n < 2 and "Lay in two to four things." or ""))
+    local low = E.embers < Cost()
+    if n >= 2 and not low then go:Enable() go.text:SetTextColor(1, 0.87, 0.56) else go:Disable() go.text:SetTextColor(0.6, 0.5, 0.35) end
+    word:SetText(low and ("|cffff7040The fire is too low.|r " .. Cost() .. " embers are needed.") or E.word or (n < 2 and "Lay in two to four things." or ""))
   end
 end
 E.Redraw = Redraw
@@ -342,9 +379,17 @@ end
 
 -- ---- what the realm says ------------------------------------------------------------------------------------------
 local on = {}
-function on.HELLO(open, ashId, most)
+function on.HELLO(open, ashId, most, embers, full, gentle, blaze)
   E.open = open == "1"
+  E.embers, E.most, E.gentle, E.blaze = tonumber(embers) or 0, tonumber(full) or 500, tonumber(gentle) or 0, tonumber(blaze) or 0
   ASH, MAX_ASH = tonumber(ashId) or ASH, tonumber(most) or MAX_ASH
+end
+function on.FIRE(now, more)
+  E.embers, more = tonumber(now) or 0, tonumber(more) or 0
+  if more > 0 then
+    DEFAULT_CHAT_FRAME:AddMessage("|cffff9a3c" .. (more == 1 and "An ember falls" or more .. " embers fall") .. " into your reliquary.|r (" .. E.embers .. ")")
+  end
+  if f:IsShown() then Redraw() end
 end
 function on.BURN() burning = true Redraw() end
 function on.FAIL(why)
@@ -447,6 +492,7 @@ b:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_LEFT")
   GameTooltip:AddLine("Everember Reliquary")
   GameTooltip:AddLine("Something inside is still warm.", 1, 1, 1)
+  GameTooltip:AddLine(E.embers .. " / " .. E.most .. " embers", 1, 0.6, 0.25)
   GameTooltip:AddLine("Shift-drag to slide it round the map.", 0.7, 0.7, 0.7)
   GameTooltip:Show()
 end)

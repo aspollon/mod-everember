@@ -44,3 +44,9 @@ CREATE TABLE IF NOT EXISTS `everember_known` (
   `recipe` VARCHAR(120) NOT NULL,
   PRIMARY KEY (`guid`, `recipe`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `everember_fire` (
+  `guid` INT UNSIGNED NOT NULL,
+  `embers` INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`guid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

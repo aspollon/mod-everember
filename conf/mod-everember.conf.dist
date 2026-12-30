@@ -57,6 +57,39 @@ Everember.Companions = 4
 
 Everember.Heirloom = 1
 
+#    Everember.Fire.Gentle
+#    Everember.Fire.Blazing
+#        Description: How many embers a combination burns with either flame. Both 0: the reliquary needs no embers.
+#        Default:     10, 30
+
+Everember.Fire.Gentle = 10
+Everember.Fire.Blazing = 30
+
+#    Everember.Fire.Most
+#    Everember.Fire.Begin
+#        Description: How many embers the reliquary holds, and with how many every character begins.
+#        Default:     500, 50
+
+Everember.Fire.Most = 500
+Everember.Fire.Begin = 50
+
+#    Everember.Embers.Chance
+#        Description: Chance in percent that a common creature leaves an ember. None from creatures ten or more levels
+#                     below, critters and summoned ones. In a group every person nearby gets their own.
+#        Default:     17
+
+Everember.Embers.Chance = 17
+
+#    Everember.Embers.Elite
+#    Everember.Embers.Rare
+#    Everember.Embers.Boss
+#        Description: How many embers elite creatures, rare ones and bosses always leave.
+#        Default:     2, 5, 10
+
+Everember.Embers.Elite = 2
+Everember.Embers.Rare = 5
+Everember.Embers.Boss = 10
+
 #    Everember.PerMinute
 #        Description: How many new combinations one character may try in a minute (each asks the language model).
 #        Default:     6

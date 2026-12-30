@@ -76,6 +76,9 @@ namespace
         float normal = 1.5f, elite = 5.0f, rare = 25.0f, boss = 40.0f;
         uint32 magic[8] = { 0, 0, 15, 45, 80, 100, 0, 0 };   // chance that a relic of a quality holds magic at all
         uint32 heirloom = 1, companions = 4;
+        // the fire: what a flame burns, how much fits, what a hero begins with, and what the dead leave of it
+        uint32 gentle = 10, blazing = 30, most = 500, begin = 50, emberElite = 2, emberRare = 5, emberBoss = 10;
+        float ember = 17.0f;
         uint32 waitSeconds = 90, perMinute = 6;
         std::string tone = "a dry, dark sense of humour now and then";
     } g;
@@ -1087,6 +1090,32 @@ namespace
     std::unordered_map<uint32, std::set<std::string>> g_known;
     std::unordered_map<uint32, uint32> g_busy, g_minute, g_asks;   // hero -> job; asks a minute
 
+    // The embers in the reliquary, one store for each hero: no thing in the bags, nothing to trade.
+    std::unordered_map<uint32, uint32> g_fire;
+
+    uint32 Embers(uint32 hero)
+    {
+        auto it = g_fire.find(hero);
+        return it == g_fire.end() ? g.begin : it->second;
+    }
+
+    void SetEmbers(Player* p, uint32 now)
+    {
+        uint32 const me = p->GetGUID().GetCounter(), before = Embers(me);
+        now = std::min(now, std::max(g.most, before));
+        g_fire[me] = now;
+        CharacterDatabase.Execute("REPLACE INTO `everember_fire` (`guid`, `embers`) VALUES ({}, {})", me, now);
+        Send(p, "FIRE\t" + std::to_string(now) + "\t" + std::to_string(now > before ? now - before : 0));
+    }
+
+    uint32 CostOf(bool blazing) { return blazing ? g.blazing : g.gentle; }
+
+    void Pay(Player* p, uint32 cost)
+    {
+        if (uint32 const have = Embers(p->GetGUID().GetCounter()); cost)
+            SetEmbers(p, have - std::min(have, cost));
+    }
+
     // Plain weapons and armour count by their kind and their tens of levels, everything else as itself.
     std::string PartOf(ItemTemplate const* t)
     {
@@ -1185,10 +1214,11 @@ namespace
 
     void Fail(Player* p, std::string const& why) { Send(p, "FAIL\t" + why); }
 
-    void Finish(Player* p, std::vector<ObjectGuid> const& in, uint32 ash, uint32 entry, uint32 count, uint32 maker)
+    void Finish(Player* p, std::vector<ObjectGuid> const& in, bool blazing, uint32 ash, uint32 entry, uint32 count, uint32 maker)
     {
         if (!Burn(p, in, ash))
             return Fail(p, "The things you laid in are no longer there. Nothing was lost.");
+        Pay(p, CostOf(blazing));
         Give(p, entry, count, maker);
         ItemTemplate const* t = sObjectMgr->GetItemTemplate(entry);
         Send(p, "DONE\t" + std::to_string(entry) + "\t" + std::to_string(count) + "\t" + (t ? t->Name1 : ""));
@@ -1200,6 +1230,7 @@ namespace
         if (!g.reliquary) return Fail(p, "The reliquary sleeps on this realm.");
         if (g_busy.count(me)) return Fail(p, "It is still burning.");
         if (p->IsInCombat() || !p->IsAlive()) return Fail(p, "Not in the middle of a fight.");
+        if (Embers(me) < CostOf(blazing)) return Fail(p, "The fire is too low. It needs " + std::to_string(CostOf(blazing)) + " embers: slain foes leave them.");
         if (places.size() < 2 || places.size() > MAX_IN) return Fail(p, "Lay in two to four things.");
         ash = blazing ? std::min({ ash, MAX_ASH, p->GetItemCount(ASH) }) : 0;
 
@@ -1232,7 +1263,7 @@ namespace
         if (!blazing)
             if (auto it = g_recipes.find(j.recipe); it != g_recipes.end() && sObjectMgr->GetItemTemplate(it->second.entry))
             {
-                Finish(p, j.in, 0, it->second.entry, it->second.count, it->second.finder);
+                Finish(p, j.in, false, 0, it->second.entry, it->second.count, it->second.finder);
                 Learn(p, j.recipe);
                 return;
             }
@@ -1243,7 +1274,7 @@ namespace
 
         if (blazing && Roll(35.0f - 1.5f * ash))
         {
-            Finish(p, j.in, ash, ASH, Rand(1, 3), 0);
+            Finish(p, j.in, true, ash, ASH, Rand(1, 3), 0);
             return;
         }
 
@@ -1500,6 +1531,7 @@ namespace
                     Fail(p, "The things you laid in are no longer there. Nothing was lost.");
                 else
                 {
+                    Pay(p, CostOf(j.blazing));
                     if (!j.blazing)
                     {
                         Recipe r;
@@ -1813,7 +1845,7 @@ namespace
 
     // ---- notes from the map threads ------------------------------------------------------------------------------
 
-    struct Note { enum { FOUND, OPEN, GROUP, TALK, TAKE } what; ObjectGuid hero, item; uint32 creature = 0; std::string text; };
+    struct Note { enum { FOUND, OPEN, GROUP, TALK, TAKE, EMBERS, STOKE } what; ObjectGuid hero, item; uint32 creature = 0; std::string text; };
     std::mutex g_inboxLock;
     std::vector<Note> g_inbox;
     void Leave(Note n) { std::lock_guard<std::mutex> lock(g_inboxLock); if (g_inbox.size() < 4096) g_inbox.push_back(std::move(n)); }
@@ -1825,7 +1857,8 @@ namespace
         in >> what;
         if (what == "HELLO")
         {
-            Send(p, std::string("HELLO\t") + (g.reliquary ? "1" : "0") + "\t" + std::to_string(ASH) + "\t" + std::to_string(MAX_ASH));
+            Send(p, std::string("HELLO\t") + (g.reliquary ? "1" : "0") + "\t" + std::to_string(ASH) + "\t" + std::to_string(MAX_ASH) + "\t" +
+                std::to_string(Embers(p->GetGUID().GetCounter())) + "\t" + std::to_string(g.most) + "\t" + std::to_string(g.gentle) + "\t" + std::to_string(g.blazing));
             for (std::string const& key : g_known[p->GetGUID().GetCounter()])
                 if (g_recipes.count(key))
                     SendBook(p, key);
@@ -1900,6 +1933,8 @@ namespace
             switch (n.what)
             {
                 case Note::TAKE: break;
+                case Note::EMBERS: SetEmbers(p, Embers(p->GetGUID().GetCounter()) + n.creature); break;
+                case Note::STOKE: SetEmbers(p, n.creature); break;
                 case Note::FOUND: if (Item* i = p->GetItemByGuid(n.item)) Found(p, i, n.creature); break;
                 case Note::OPEN: Unveil(p, n.item); break;
                 case Note::TALK: Talk(p, n.text); break;
@@ -1965,6 +2000,14 @@ public:
         g.magic[4] = sConfigMgr->GetOption<uint32>("Everember.Magic.Epic", 80);
         g.companions = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("Everember.Companions", 4), 1, 8);
         g.heirloom = sConfigMgr->GetOption<uint32>("Everember.Heirloom", 1);
+        g.gentle = sConfigMgr->GetOption<uint32>("Everember.Fire.Gentle", 10);
+        g.blazing = sConfigMgr->GetOption<uint32>("Everember.Fire.Blazing", 30);
+        g.most = std::max<uint32>({ 1, g.gentle, g.blazing, sConfigMgr->GetOption<uint32>("Everember.Fire.Most", 500) });
+        g.begin = std::min(g.most, sConfigMgr->GetOption<uint32>("Everember.Fire.Begin", 50));
+        g.ember = sConfigMgr->GetOption<float>("Everember.Embers.Chance", 17.0f);
+        g.emberElite = sConfigMgr->GetOption<uint32>("Everember.Embers.Elite", 2);
+        g.emberRare = sConfigMgr->GetOption<uint32>("Everember.Embers.Rare", 5);
+        g.emberBoss = sConfigMgr->GetOption<uint32>("Everember.Embers.Boss", 10);
         g.perMinute = sConfigMgr->GetOption<uint32>("Everember.PerMinute", 6);
         g.tone = sConfigMgr->GetOption<std::string>("Everember.Tone", "a dry, dark sense of humour now and then");
     }
@@ -1985,6 +2028,8 @@ public:
                 x.entry = (*r)[1].Get<uint32>(); x.count = (*r)[2].Get<uint8>(); x.finder = (*r)[3].Get<uint32>();
                 x.by = (*r)[4].Get<std::string>(); x.text = (*r)[5].Get<std::string>();
             } while (r->NextRow());
+        if (QueryResult r = CharacterDatabase.Query("SELECT `guid`, `embers` FROM `everember_fire`"))
+            do g_fire[(*r)[0].Get<uint32>()] = (*r)[1].Get<uint32>(); while (r->NextRow());
         if (QueryResult r = CharacterDatabase.Query("SELECT `guid`, `recipe` FROM `everember_known`"))
             do g_known[(*r)[0].Get<uint32>()].insert((*r)[1].Get<std::string>()); while (r->NextRow());
     }
@@ -2014,7 +2059,7 @@ private:
 class EveremberPlayer : public PlayerScript
 {
 public:
-    EveremberPlayer() : PlayerScript("EveremberPlayer", { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOOT_ITEM, PLAYERHOOK_ON_STORE_NEW_ITEM, PLAYERHOOK_ON_BEFORE_OPEN_ITEM, PLAYERHOOK_ON_BEFORE_SEND_CHAT_MESSAGE }) { }
+    EveremberPlayer() : PlayerScript("EveremberPlayer", { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOOT_ITEM, PLAYERHOOK_ON_STORE_NEW_ITEM, PLAYERHOOK_ON_BEFORE_OPEN_ITEM, PLAYERHOOK_ON_CREATURE_KILL, PLAYERHOOK_ON_CREATURE_KILLED_BY_PET, PLAYERHOOK_ON_BEFORE_SEND_CHAT_MESSAGE }) { }
 
     void OnPlayerLogin(Player* p) override
     {
@@ -2035,6 +2080,36 @@ public:
     {
         if (item && item->GetEntry() == RELIC && Real(p) && from.IsCreatureOrVehicle())
             Leave({ Note::FOUND, p->GetGUID(), item->GetGUID(), from.GetEntry(), "" });
+    }
+
+    void OnPlayerCreatureKill(Player* p, Creature* c) override { Glow(p, c); }
+    void OnPlayerCreatureKilledByPet(Player* p, Creature* c) override { Glow(p, c); }
+
+    // What the dead leave goes straight into the fire of every person who was there; bots may strike the last blow.
+    static void Glow(Player* p, Creature* c)
+    {
+        if (!g.on || !g.reliquary || !p || !c || !(g.gentle || g.blazing) || c->IsPet() || c->IsSummon())
+            return;
+        CreatureTemplate const* t = c->GetCreatureTemplate();
+        if (t->type == CREATURE_TYPE_CRITTER || t->type == CREATURE_TYPE_TOTEM || t->type == CREATURE_TYPE_NON_COMBAT_PET)
+            return;
+        uint32 const rank = RankOf(t);
+        auto one = [&](Player* m)
+        {
+            if (!Real(m) || !m->IsInMap(c) || !m->IsAtLootRewardDistance(c) || c->GetLevel() + 9 < m->GetLevel())
+                return;
+            uint32 const n = rank == 3 ? g.emberBoss : rank == 2 ? g.emberRare : rank == 1 ? g.emberElite : roll_chance_f(g.ember) ? 1 : 0;
+            if (n)
+                Leave({ Note::EMBERS, m->GetGUID(), ObjectGuid::Empty, n, "" });
+        };
+        if (Group* group = p->GetGroup())
+        {
+            for (GroupReference* r = group->GetFirstMember(); r; r = r->next())
+                if (Player* m = r->GetSource())
+                    one(m);
+        }
+        else
+            one(p);
     }
 
     bool OnPlayerBeforeOpenItem(Player* p, Item* item) override
@@ -2119,6 +2194,7 @@ public:
             { "delete",  Delete,  SEC_ADMINISTRATOR, Console::Yes },
             { "reset",   Reset,   SEC_ADMINISTRATOR, Console::Yes },
             { "relic",   Relics,  SEC_GAMEMASTER,    Console::No },
+            { "embers",  Stoke,   SEC_GAMEMASTER,    Console::No },
         };
         static ChatCommandTable const all = { { "everember", sub } };
         return all;
@@ -2197,6 +2273,20 @@ public:
             return true;
         }
         Leave({ Note::TAKE, Asker(h), ObjectGuid::Empty, 0, "" });
+        return true;
+    }
+
+    // .everember embers 200: so many in the fire of the selected hero, or in your own
+    static bool Stoke(ChatHandler* h, uint32 count)
+    {
+        Player* p = h->getSelectedPlayerOrSelf();
+        if (!Real(p))
+            h->SendSysMessage("Everember: only people keep a fire.");
+        else
+        {
+            Leave({ Note::STOKE, p->GetGUID(), ObjectGuid::Empty, std::min(count, g.most), "" });
+            h->PSendSysMessage("Everember: {} embers for {}.", std::min(count, g.most), p->GetName());
+        }
         return true;
     }
 

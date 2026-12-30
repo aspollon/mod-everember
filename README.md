@@ -13,6 +13,10 @@ anything but quest items, mounts and companions.
 - *Blazing flame:* something better, something odd, or only ash. Each result is one of a kind. Everember Ash feeds the
   blaze and betters the odds; it is no ingredient.
 
+The fire burns **embers**, 10 for a gentle and 30 for a blazing flame. Slain foes leave them, and they go straight into the
+reliquary, up to 500. They are no item and cannot be traded. If nothing comes of an attempt because the model did not answer,
+no ember is lost.
+
 The model decides freely what a thing is like: name, story, looks, stats, a curse, companions that walk and fight beside
 you while you wear it, a creature's shape, any fair spell in the game, a change of size. The realm measures the strength.
 
@@ -27,6 +31,7 @@ you while you wear it, a creature's shape, any fair spell in the game, a change 
 | Command | |
 |---|---|
 | `.everember relic` | a veiled relic of the selected creature, to try it out |
+| `.everember embers <number>` | fills the fire of the selected character, or your own |
 | `.everember find <letters>` | made items by name, the newest first |
 | `.everember info <number or link>` | what an item is made of, and its recipe |
 | `.everember delete <number or link>` | takes this item from everyone and forgets its recipe |
