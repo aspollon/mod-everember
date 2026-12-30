@@ -26,12 +26,12 @@ Everember.Reliquary = 1
 #    Everember.Chance.Rare
 #    Everember.Chance.Boss
 #        Description: Chance in percent that a creature leaves a relic. Nothing from creatures ten or more levels below.
-#        Default:     1.5, 5, 25, 40
+#        Default:     0.7, 2.5, 15, 25
 
-Everember.Chance.Normal = 1.5
-Everember.Chance.Elite = 5
-Everember.Chance.Rare = 25
-Everember.Chance.Boss = 40
+Everember.Chance.Normal = 0.7
+Everember.Chance.Elite = 2.5
+Everember.Chance.Rare = 15
+Everember.Chance.Boss = 25
 
 #    Everember.Magic.Uncommon
 #    Everember.Magic.Rare

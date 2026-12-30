@@ -73,7 +73,7 @@ namespace
     struct Cfg
     {
         bool on = true, relics = true, reliquary = true;
-        float normal = 1.5f, elite = 5.0f, rare = 25.0f, boss = 40.0f;
+        float normal = 0.7f, elite = 2.5f, rare = 15.0f, boss = 25.0f;
         uint32 magic[8] = { 0, 0, 15, 45, 80, 100, 0, 0 };   // chance that a relic of a quality holds magic at all
         uint32 melted[8] = { 0, 0, 35, 65, 90, 100, 0, 0 };  // the same for what comes out of the reliquary
         uint32 heirloom = 1, companions = 4;
@@ -2035,10 +2035,10 @@ public:
         g.on = sConfigMgr->GetOption<bool>("Everember.Enable", true);
         g.relics = sConfigMgr->GetOption<bool>("Everember.Relics", true);
         g.reliquary = g.on && sConfigMgr->GetOption<bool>("Everember.Reliquary", true);
-        g.normal = sConfigMgr->GetOption<float>("Everember.Chance.Normal", 1.5f);
-        g.elite = sConfigMgr->GetOption<float>("Everember.Chance.Elite", 5.0f);
-        g.rare = sConfigMgr->GetOption<float>("Everember.Chance.Rare", 25.0f);
-        g.boss = sConfigMgr->GetOption<float>("Everember.Chance.Boss", 40.0f);
+        g.normal = sConfigMgr->GetOption<float>("Everember.Chance.Normal", 0.7f);
+        g.elite = sConfigMgr->GetOption<float>("Everember.Chance.Elite", 2.5f);
+        g.rare = sConfigMgr->GetOption<float>("Everember.Chance.Rare", 15.0f);
+        g.boss = sConfigMgr->GetOption<float>("Everember.Chance.Boss", 25.0f);
         g.magic[2] = sConfigMgr->GetOption<uint32>("Everember.Magic.Uncommon", 15);
         g.magic[3] = sConfigMgr->GetOption<uint32>("Everember.Magic.Rare", 45);
         g.magic[4] = sConfigMgr->GetOption<uint32>("Everember.Magic.Epic", 80);
