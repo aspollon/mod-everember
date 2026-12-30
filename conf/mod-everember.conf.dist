@@ -75,6 +75,15 @@ Everember.Heirloom = 1
 Everember.Fire.Gentle = 10
 Everember.Fire.Blazing = 30
 
+#    Everember.Fail.Gentle
+#    Everember.Fail.Blazing
+#        Description: Chance in percent that a combination turns to ash. With the gentle flame only a new recipe can fail:
+#                     one that somebody found always works. Each ash in a blazing flame takes 1.5 off.
+#        Default:     20, 35
+
+Everember.Fail.Gentle = 20
+Everember.Fail.Blazing = 35
+
 #    Everember.Fire.Most
 #    Everember.Fire.Begin
 #        Description: How many embers the reliquary holds, and with how many every character begins.

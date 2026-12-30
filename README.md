@@ -8,7 +8,8 @@ creature, this place, for your class. A few seconds later you can unveil it with
 **The Everember Reliquary.** Every character owns it: the button on the minimap, or `/reliquary`. Lay in two to four things,
 anything but quest items, mounts and companions.
 
-- *Gentle flame:* the same things always make the same thing, for everyone on the realm. It is written into your Book of
+- *Gentle flame:* the same things always make the same thing, for everyone on the realm. A new recipe may turn to ash
+  first (20 %) and work the next time; a known one never fails. It is written into your Book of
   Embers, sorted as a tree: Weapons, Daggers, the recipe, and below it every recipe that adds one more thing.
 - *Blazing flame:* something better, something odd, or only ash. Each result is one of a kind. Everember Ash feeds the
   blaze and betters the odds; it is no ingredient.

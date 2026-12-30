@@ -78,7 +78,7 @@ namespace
         uint32 melted[8] = { 0, 0, 35, 65, 90, 100, 0, 0 };  // the same for what comes out of the reliquary
         uint32 heirloom = 1, companions = 4;
         // the fire: what a flame burns, how much fits, what a hero begins with, and what the dead leave of it
-        uint32 gentle = 10, blazing = 30, most = 500, begin = 50, emberElite = 2, emberRare = 5, emberBoss = 10;
+        uint32 gentle = 10, blazing = 30, most = 500, begin = 50, failGentle = 20, failBlazing = 35, emberElite = 2, emberRare = 5, emberBoss = 10;
         float ember = 17.0f;
         uint32 waitSeconds = 90, perMinute = 6;
         std::string tone = "a dry, dark sense of humour now and then";
@@ -1238,16 +1238,18 @@ namespace
         return true;
     }
 
+    char const* const FAILED = "Only ash this time.|nIt may work another time.";
+
     void Fail(Player* p, std::string const& why) { Send(p, "FAIL\t" + why); }
 
-    void Finish(Player* p, std::vector<ObjectGuid> const& in, bool blazing, uint32 ash, uint32 entry, uint32 count, uint32 maker)
+    void Finish(Player* p, std::vector<ObjectGuid> const& in, bool blazing, uint32 ash, uint32 entry, uint32 count, uint32 maker, std::string const& word = "")
     {
         if (!Burn(p, in, ash))
             return Fail(p, "The things you laid in are no longer there. Nothing was lost.");
         Pay(p, CostOf(blazing));
         Give(p, entry, count, maker);
         ItemTemplate const* t = sObjectMgr->GetItemTemplate(entry);
-        Send(p, "DONE\t" + std::to_string(entry) + "\t" + std::to_string(count) + "\t" + (t ? t->Name1 : ""));
+        Send(p, "DONE\t" + std::to_string(entry) + "\t" + std::to_string(count) + "\t" + (!word.empty() ? word : t ? t->Name1 : ""));
     }
 
     void Combine(Player* p, bool blazing, uint32 ash, std::vector<std::pair<uint8, uint8>> const& places)
@@ -1287,7 +1289,7 @@ namespace
 
         // the gentle flame always gives the same for the same: what somebody found before is there at once
         if (!blazing)
-            if (auto it = g_recipes.find(j.recipe); it != g_recipes.end() && sObjectMgr->GetItemTemplate(it->second.entry))
+            if (auto it = g_recipes.find(j.recipe); it != g_recipes.end() && it->second.entry != ASH && sObjectMgr->GetItemTemplate(it->second.entry))
             {
                 Finish(p, j.in, false, 0, it->second.entry, it->second.count, it->second.finder);
                 Learn(p, j.recipe);
@@ -1298,9 +1300,10 @@ namespace
         if (g_minute[me] != minute) { g_minute[me] = minute; g_asks[me] = 0; }
         if (++g_asks[me] > g.perMinute) return Fail(p, "The embers need a moment to breathe.");
 
-        if (blazing && Roll(35.0f - 1.5f * ash))
+        // Bad luck. It is not written down: the same things may well work the next time.
+        if (Roll(blazing ? float(g.failBlazing) - 1.5f * ash : float(g.failGentle)))
         {
-            Finish(p, j.in, true, ash, ASH, Rand(1, 3), 0);
+            Finish(p, j.in, blazing, ash, ASH, blazing ? Rand(1, 3) : 1, 0, FAILED);
             return;
         }
 
@@ -1573,7 +1576,7 @@ namespace
                 else
                 {
                     Pay(p, CostOf(j.blazing));
-                    if (!j.blazing)
+                    if (!j.blazing && !nonsense)   // a failure closes nothing: the same things may be tried again
                     {
                         Recipe r;
                         r.entry = entry; r.count = count; r.finder = j.hero.guid; r.by = j.hero.name; r.text = j.ingredients;
@@ -1583,8 +1586,8 @@ namespace
                     }
                     Give(p, entry, count, j.hero.guid);
                     ItemTemplate const* t = sObjectMgr->GetItemTemplate(entry);
-                    Send(p, "DONE\t" + std::to_string(entry) + "\t" + std::to_string(count) + "\t" + (t ? t->Name1 : "") + (nonsense ? "" : "\tNEW"));
-                    if (!j.blazing)
+                    Send(p, "DONE\t" + std::to_string(entry) + "\t" + std::to_string(count) + "\t" + (nonsense ? std::string(FAILED) : (t ? t->Name1 : "") + "\tNEW"));
+                    if (!j.blazing && !nonsense)
                         Learn(p, j.recipe);
                 }
             }
@@ -2044,6 +2047,8 @@ public:
         g.melted[4] = sConfigMgr->GetOption<uint32>("Everember.Magic.Melted.Epic", 90);
         g.companions = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("Everember.Companions", 4), 1, 8);
         g.heirloom = sConfigMgr->GetOption<uint32>("Everember.Heirloom", 1);
+        g.failGentle = std::min<uint32>(sConfigMgr->GetOption<uint32>("Everember.Fail.Gentle", 20), 100);
+        g.failBlazing = std::min<uint32>(sConfigMgr->GetOption<uint32>("Everember.Fail.Blazing", 35), 100);
         g.gentle = sConfigMgr->GetOption<uint32>("Everember.Fire.Gentle", 10);
         g.blazing = sConfigMgr->GetOption<uint32>("Everember.Fire.Blazing", 30);
         g.most = std::max<uint32>({ 1, g.gentle, g.blazing, sConfigMgr->GetOption<uint32>("Everember.Fire.Most", 500) });
