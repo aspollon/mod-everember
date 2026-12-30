@@ -817,9 +817,11 @@ namespace
 
     void Compose(Job& j, std::string const& story)
     {
+        // a different wind each time: left to itself a model falls into one favourite voice
+        static char const* const moods[] = { "sad", "sly", "funny", "frightening", "wondrous", "tender", "grim", "absurd", "solemn", "eerie", "boastful", "homely" };
         std::ostringstream o;
-        o << "You are the storyteller of a World of Warcraft realm. You invent one item that never existed before, and you decide freely what it is like. Surprise the player: "
-             "sad, sly, funny, frightening or wondrous, as the things call for.\n\n" << story
+        o << "You are the storyteller of a World of Warcraft realm. You invent one item that never existed before, and you decide freely what it is like. Surprise the player. "
+             "This one leans towards the " << moods[Rand(0, uint32(std::size(moods)) - 1)] << ", unless the story calls for something else.\n\n" << story
           << "\nIt will be of " << QualityWord(j.draft.quality) << " quality, for " << j.hero.name << ", a level " << j.hero.level << " " << j.hero.cls << ".\n\n"
           << "WHAT IT IS\n\"look\": choose one by number. These are existing things whose appearance yours borrows; choosing one also chooses what kind of thing it becomes.\n";
         for (size_t i = 0; i < j.looks.size(); ++i)
@@ -834,15 +836,15 @@ namespace
                 between = ", ";
             }
         o << ". Choose what suits the story and a " << j.hero.cls << ", whose strongest side is " << (j.hero.stats & 4 ? "intellect" : j.hero.stats & 2 ? "strength" : "agility") << ".\n"
-          << "\"curse\": one of those that it weakens instead, if the thing has a dark side or a flaw; it is then stronger elsewhere.\n";
+          << "\"curse\": one of those that it weakens instead, if the thing has a dark side or a flaw; it is then stronger elsewhere. Most things have none.\n";
         if (j.wonders)
         {
             o << "Wonders: it can hold up to " << j.wonders << " of these four. Use what the story truly asks for, any of them, on any kind of thing; none if it is a plain thing after all.\n"
-              << "- \"companion\": a creature of Azeroth that walks and fights beside the wearer as long as the thing is worn (\"Timber Wolf\", \"Skeleton\", \"Chicken\", whatever fits)."
+              << "- \"companion\": a creature of Azeroth that walks and fights beside the wearer as long as the thing is worn, by its name in the game."
               << " \"companions\": how many, normally 1"
               << (j.palsBefore ? "; something in the fire already had " + std::to_string(j.palsBefore) + ", so it may be " + std::to_string(j.palsBefore + 1) : std::string()) << ".\n"
               << "- \"shape\": a creature of Azeroth whose shape the wearer takes while it is worn.\n"
-              << "- \"spell\": any spell of any class, creature or item in the game that harms, heals, shields, slows, roots, frightens, transforms or speeds up, by its name in the game."
+              << "- \"spell\": any spell of any class, creature or item in the game that harms, heals, shields, slows, roots, frightens, transforms or speeds up, by its name in the game. What it does must follow from the story of the thing."
               << " \"spell_when\": \"used\" when the wearer uses the thing, \"strike\" when it may happen on a hit (weapons only).\n"
               << "- \"size\": \"smaller\" or \"bigger\", the wearer changes size while it is worn; otherwise \"same\".\n"
               << "If something that went in already had magic, you may carry it on, strengthen it or twist it.\n";

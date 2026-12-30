@@ -233,7 +233,8 @@ At(go, 394, 944)
 go.text = Text(go, 18)
 go.text:SetPoint("CENTER")
 go:SetScript("OnEnter", function(self) if self:IsEnabled() == 1 then self.text:SetTextColor(1, 1, 0.85) end end)
-go:SetScript("OnLeave", function(self) Redraw() end)
+-- only the colour: switching the button off under the mouse fires this too, and a redraw from here would never end
+go:SetScript("OnLeave", function(self) if self:IsEnabled() == 1 then self.text:SetTextColor(1, 0.87, 0.56) end end)
 
 -- ---- the embers, like coal under the fire -------------------------------------------------------------------------
 E.embers, E.most, E.gentle, E.blaze = 0, 500, 10, 30
