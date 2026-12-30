@@ -37,13 +37,23 @@ Everember.Chance.Boss = 40
 #    Everember.Magic.Rare
 #    Everember.Magic.Epic
 #        Description: Chance in percent that a green, blue or purple relic holds magic: a companion, a shape, a spell or a
-#                     change of size, as the language model sees fit (legendary ones always do). What comes out of the
-#                     reliquary may always hold some; how much depends on its quality.
+#                     change of size, as the language model sees fit (legendary ones always do).
 #        Default:     15, 45, 80
 
 Everember.Magic.Uncommon = 15
 Everember.Magic.Rare = 45
 Everember.Magic.Epic = 80
+
+#    Everember.Magic.Melted.Uncommon
+#    Everember.Magic.Melted.Rare
+#    Everember.Magic.Melted.Epic
+#        Description: The same for what comes out of the reliquary. Magic that went into the fire always gets its chance to
+#                     live on, and so does everything a blazing flame made better than it was.
+#        Default:     35, 65, 90
+
+Everember.Magic.Melted.Uncommon = 35
+Everember.Magic.Melted.Rare = 65
+Everember.Magic.Melted.Epic = 90
 
 #    Everember.Companions
 #        Description: The most companions of one kind that may walk with a hero (1 to 8).

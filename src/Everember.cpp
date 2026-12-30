@@ -75,6 +75,7 @@ namespace
         bool on = true, relics = true, reliquary = true;
         float normal = 1.5f, elite = 5.0f, rare = 25.0f, boss = 40.0f;
         uint32 magic[8] = { 0, 0, 15, 45, 80, 100, 0, 0 };   // chance that a relic of a quality holds magic at all
+        uint32 melted[8] = { 0, 0, 35, 65, 90, 100, 0, 0 };  // the same for what comes out of the reliquary
         uint32 heirloom = 1, companions = 4;
         // the fire: what a flame burns, how much fits, what a hero begins with, and what the dead leave of it
         uint32 gentle = 10, blazing = 30, most = 500, begin = 50, emberElite = 2, emberRare = 5, emberBoss = 10;
@@ -778,6 +779,7 @@ namespace
         Draft draft;
         std::vector<ItemTemplate const*> looks;   // of one or several kinds: the look says what it is
         uint32 wonders = 0;        // how many fit into it
+        std::string offered;       // which: c companion, s shape, p spell, z size; the first ones go before the others
         uint32 palsBefore = 0;     // companions of what went into the fire: they may become one more
         std::string prompt;
         uint32 sell = 0;
@@ -792,6 +794,7 @@ namespace
 
     std::unordered_map<uint32, Job> g_jobs;      // world thread
     uint32 g_jobId = 0;
+    std::unordered_map<uint32, std::string> g_last;   // by hero: what the last magical thing did, not offered again next time
 
     struct Answer { uint32 job; bool ok; std::string text; };
     std::mutex g_answerLock;
@@ -839,15 +842,36 @@ namespace
           << "\"curse\": one of those that it weakens instead, if the thing has a dark side or a flaw; it is then stronger elsewhere. Most things have none.\n";
         if (j.wonders)
         {
-            o << "Wonders: it can hold up to " << j.wonders << " of these four. Use what the story truly asks for, any of them, on any kind of thing; none if it is a plain thing after all.\n"
-              << "- \"companion\": a creature of Azeroth that walks and fights beside the wearer as long as the thing is worn, by its name in the game."
-              << " \"companions\": how many, normally 1"
-              << (j.palsBefore ? "; something in the fire already had " + std::to_string(j.palsBefore) + ", so it may be " + std::to_string(j.palsBefore + 1) : std::string()) << ".\n"
-              << "- \"shape\": a creature of Azeroth whose shape the wearer takes while it is worn.\n"
-              << "- \"spell\": any spell of any class, creature or item in the game that harms, heals, shields, slows, roots, frightens, transforms or speeds up, by its name in the game. What it does must follow from the story of the thing."
-              << " \"spell_when\": \"used\" when the wearer uses the thing, \"strike\" when it may happen on a hit (weapons only).\n"
-              << "- \"size\": \"smaller\" or \"bigger\", the wearer changes size while it is worn; otherwise \"same\".\n"
-              << "If something that went in already had magic, you may carry it on, strengthen it or twist it.\n";
+            // In a new order each time, without what the hero got last: a model likes to take the first thing it is offered.
+            j.offered = "cspz";
+            if (auto it = g_last.find(j.hero.guid); it != g_last.end())
+                std::erase_if(j.offered, [&](char c) { return it->second.find(c) != std::string::npos && !(c == 'c' && j.palsBefore); });
+            if (j.offered.empty())
+                j.offered = "cspz";
+            std::shuffle(j.offered.begin(), j.offered.end(), g_rng);
+            o << "Wonders: it can hold up to " << std::min<size_t>(j.wonders, j.offered.size()) << " of these. Use what the story truly asks for, on any kind of thing; none if it is a plain thing after all. "
+              << "Not every beast that went in has to come back to life: its nature may just as well live on in what the thing does.\n";
+            for (char const c : j.offered)
+                switch (c)
+                {
+                    case 'c':
+                        o << "- \"companion\": a creature of Azeroth that walks and fights beside the wearer as long as the thing is worn, by its name in the game."
+                          << " \"companions\": how many, normally 1"
+                          << (j.palsBefore ? "; something in the fire already had " + std::to_string(j.palsBefore) + ", so it may be " + std::to_string(j.palsBefore + 1) : std::string()) << ".\n";
+                        break;
+                    case 's':
+                        o << "- \"shape\": a creature of Azeroth whose shape the wearer takes while it is worn.\n";
+                        break;
+                    case 'p':
+                        o << "- \"spell\": any spell of any class, creature or item in the game that harms, heals, shields, slows, roots, frightens, transforms or speeds up, by its name in the game. What it does must follow from the story of the thing."
+                          << " \"spell_when\": \"used\" when the wearer uses the thing, \"strike\" when it may happen on a hit (weapons only).\n";
+                        break;
+                    default:
+                        o << "- \"size\": \"smaller\" or \"bigger\", the wearer changes size while it is worn; otherwise \"same\".\n";
+                }
+            if (j.offered.size() < 4)
+                o << "Leave every other wonder empty (\"size\": \"same\").\n";
+            o << "If something that went in already had magic, you may carry it on, strengthen it or twist it.\n";
         }
         else
             o << "There is no magic in it this time: leave \"companion\", \"shape\" and \"spell\" empty and \"size\" at \"same\", and promise none in the text.\n";
@@ -1308,7 +1332,12 @@ namespace
         if (great) quality = std::min<uint32>(quality + 1, alike >= 3 || quality < ITEM_QUALITY_EPIC ? ITEM_QUALITY_LEGENDARY : ITEM_QUALITY_EPIC);
         j.draft.quality = quality;
 
-        j.wonders = std::min<uint32>(quality - 1 + (great ? 1 : 0), 4);
+        // magic that went in may live on; otherwise it takes luck, more of it the plainer the thing
+        bool fed = false;
+        for (ItemTemplate const* t : parts)
+            fed = fed || !Magic(t->ItemId).empty();
+        if (great || fed || Roll(float(g.melted[quality])))
+            j.wonders = std::min<uint32>(quality - 1 + (great ? 1 : 0), 4);
         if (gear)
             AddLooks(j.looks, KeyOf(anchor), level, 14);
         else
@@ -1419,8 +1448,8 @@ namespace
 
         // what it called by name, found in the realm; a name nobody knows goes back once with a hint
         bool const magic = j.wonders && !nonsense && look->Class != ITEM_CLASS_CONSUMABLE;
-        std::string const wantPal = Clean(JsonField(a.text, "companion"), 40), wantShape = Clean(JsonField(a.text, "shape"), 40), wantSpell = Clean(JsonField(a.text, "spell"), 40);
-        std::string const size = JsonField(a.text, "size");
+        auto wish = [&](char c, char const* field) { return j.offered.find(c) == std::string::npos ? std::string() : Clean(JsonField(a.text, field), 40); };
+        std::string const wantPal = wish('c', "companion"), wantShape = wish('s', "shape"), wantSpell = wish('p', "spell"), size = wish('z', "size");
         CreatureTemplate const* pal = magic ? FindCreature(wantPal, level) : nullptr;
         CreatureTemplate const* shape = magic ? FindCreature(wantShape, level) : nullptr;
         SpellInfo const* spell = magic ? FindSpell(wantSpell, level) : nullptr;
@@ -1473,37 +1502,47 @@ namespace
                     m.stats += "|" + std::to_string(curse);
 
                 uint32 room = magic ? j.wonders : 0;
-                std::string worn;
-                if (pal && room)
+                std::string worn, got;
+                for (char const c : j.offered)
                 {
-                    --room;
-                    uint32 const asked = uint32(std::strtoul(JsonField(a.text, "companions").c_str(), nullptr, 10));
-                    uint32 const usual = m.quality >= ITEM_QUALITY_EPIC ? 3 : m.quality == ITEM_QUALITY_RARE ? 2 : 1;
-                    uint32 const most = std::max<uint32>(1, std::min(g.companions, std::max(usual, j.palsBefore ? j.palsBefore + 1 : 0)));
-                    m.pal = pal->Entry;
-                    m.pals = std::clamp<uint32>(asked, 1, most);
-                    worn += m.pals == 1 ? " " + pal->Name + " walks with you." : " " + std::to_string(m.pals) + " x " + pal->Name + " walk with you.";
+                    if (c == 'c' && pal && room)
+                    {
+                        --room;
+                        got += c;
+                        uint32 const asked = uint32(std::strtoul(JsonField(a.text, "companions").c_str(), nullptr, 10));
+                        uint32 const usual = m.quality >= ITEM_QUALITY_EPIC ? 3 : m.quality == ITEM_QUALITY_RARE ? 2 : 1;
+                        uint32 const most = std::max<uint32>(1, std::min(g.companions, std::max(usual, j.palsBefore ? j.palsBefore + 1 : 0)));
+                        m.pal = pal->Entry;
+                        m.pals = std::clamp<uint32>(asked, 1, most);
+                        worn += m.pals == 1 ? " " + pal->Name + " walks with you." : " " + std::to_string(m.pals) + " x " + pal->Name + " walk with you.";
+                    }
+                    if (c == 's' && shape && room)
+                    {
+                        --room;
+                        got += c;
+                        m.shape = shape->Models.front().CreatureDisplayID;
+                        worn += " You take the shape of " + shape->Name + ".";
+                    }
+                    if (c == 'p' && spell && room)
+                    {
+                        --room;
+                        got += c;
+                        bool const strike = look->Class == ITEM_CLASS_WEAPON && JsonField(a.text, "spell_when") == "strike" && !spell->IsPositive();
+                        m.spell = int32(spell->Id);
+                        m.trigger = strike ? ITEM_SPELLTRIGGER_CHANCE_ON_HIT : ITEM_SPELLTRIGGER_ON_USE;
+                        m.ppm = strike ? 1.5f : 0.0f;
+                        m.cooldown = 90 * IN_MILLISECONDS;
+                    }
+                    if (c == 'z' && room && (size == "smaller" || size == "bigger"))
+                    {
+                        --room;
+                        got += c;
+                        m.size = size == "bigger" ? 1.3f : 0.7f;
+                        worn += size == "bigger" ? " You grow." : " You shrink.";
+                    }
                 }
-                if (shape && room)
-                {
-                    --room;
-                    m.shape = shape->Models.front().CreatureDisplayID;
-                    worn += " You take the shape of " + shape->Name + ".";
-                }
-                if (spell && room)
-                {
-                    --room;
-                    bool const strike = look->Class == ITEM_CLASS_WEAPON && JsonField(a.text, "spell_when") == "strike" && !spell->IsPositive();
-                    m.spell = int32(spell->Id);
-                    m.trigger = strike ? ITEM_SPELLTRIGGER_CHANCE_ON_HIT : ITEM_SPELLTRIGGER_ON_USE;
-                    m.ppm = strike ? 1.5f : 0.0f;
-                    m.cooldown = 90 * IN_MILLISECONDS;
-                }
-                if (room && (size == "smaller" || size == "bigger"))
-                {
-                    m.size = size == "bigger" ? 1.3f : 0.7f;
-                    worn += size == "bigger" ? " You grow." : " You shrink.";
-                }
+                if (!got.empty())
+                    g_last[j.hero.guid] = got;
                 if (!worn.empty())
                     m.flavor += " (Worn:" + worn + ")";
             }
@@ -2000,6 +2039,9 @@ public:
         g.magic[2] = sConfigMgr->GetOption<uint32>("Everember.Magic.Uncommon", 15);
         g.magic[3] = sConfigMgr->GetOption<uint32>("Everember.Magic.Rare", 45);
         g.magic[4] = sConfigMgr->GetOption<uint32>("Everember.Magic.Epic", 80);
+        g.melted[2] = sConfigMgr->GetOption<uint32>("Everember.Magic.Melted.Uncommon", 35);
+        g.melted[3] = sConfigMgr->GetOption<uint32>("Everember.Magic.Melted.Rare", 65);
+        g.melted[4] = sConfigMgr->GetOption<uint32>("Everember.Magic.Melted.Epic", 90);
         g.companions = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("Everember.Companions", 4), 1, 8);
         g.heirloom = sConfigMgr->GetOption<uint32>("Everember.Heirloom", 1);
         g.gentle = sConfigMgr->GetOption<uint32>("Everember.Fire.Gentle", 10);
