@@ -485,7 +485,7 @@ tell.text:SetPoint("TOP", 0, -50)
 tell.text:SetWidth(490 * SCALE)
 tell.text:SetJustifyH("LEFT")
 tell.text:SetText("Lay in |cffffc864two to four things|r from your bags and press Combine. They melt into |cffffc864one new thing|r that nobody has seen before.\n\n" ..
-  "|cffffc864Order and place make no difference.|r What you lay in is used up, and sometimes all that is left is ash.\n\n" ..
+  "|cffffc864Order and place make no difference.|r What you lay in is used up. Sometimes only ash is left; then weapons, armour and jewellery come back unharmed.\n\n" ..
   "To make a staff out of a staff, lay it in with anything else: |cffffc864the finest thing you could wear or wield says what kind of thing it becomes.|r\n\n" ..
   "The same things always make the same thing. What you find is written into your book, at the top right.\n\n" ..
   "Each time costs |cffff9a3cembers|r. Slain foes leave them, and they fall in by themselves.")

@@ -78,7 +78,7 @@ namespace
         uint32 melted[8] = { 0, 0, 35, 65, 90, 100, 0, 0 };  // the same for what comes out of the reliquary
         uint32 heirloom = 1, companions = 4;
         // the fire: what a flame burns, how much fits, what a hero begins with, and what the dead leave of it
-        uint32 gentle = 10, blazing = 30, most = 500, begin = 50, failGentle = 20, failBlazing = 35, emberElite = 2, emberRare = 5, emberBoss = 10;
+        uint32 gentle = 10, blazing = 30, most = 500, begin = 50, failGentle = 20, failBlazing = 35, keepGear = 2, emberElite = 2, emberRare = 5, emberBoss = 10;
         float ember = 17.0f;
         float coreNormal = 0.01f, coreElite = 0.1f, coreRare = 1.0f, coreBoss = 2.0f;   // chance that the dead leave a core
         bool coreSaga = true;      // and one at the end of every saga of mod-personal-journey
@@ -1304,6 +1304,24 @@ namespace
 
     void Fail(Player* p, std::string const& why) { Send(p, "FAIL\t" + why); }
 
+    // What a failure takes: all but the things to wear and to wield.
+    std::vector<ObjectGuid> Lost(Player* p, std::vector<ObjectGuid> const& in, bool blazing)
+    {
+        if (g.keepGear < (blazing ? 2u : 1u))
+            return in;
+        std::vector<ObjectGuid> out;
+        for (ObjectGuid const& id : in)
+        {
+            Item* i = p->GetItemByGuid(id);
+            ItemTemplate const* t = i ? i->GetTemplate() : nullptr;
+            if (!t || (t->Class != ITEM_CLASS_WEAPON && t->Class != ITEM_CLASS_ARMOR) || !WearableSlot(t->InventoryType))
+                out.push_back(id);        // one that is gone stays in the list, so that it is noticed
+        }
+        return out;
+    }
+
+    char const* Failed(size_t lost, size_t in) { return lost < in ? "Only ash this time.|nWhat can be worn came out unharmed." : FAILED; }
+
     void Finish(Player* p, std::vector<ObjectGuid> const& in, bool blazing, uint32 ash, uint32 entry, uint32 count, uint32 maker, std::string const& word = "")
     {
         if (!Burn(p, in, ash))
@@ -1373,7 +1391,8 @@ namespace
         // Bad luck. It is not written down: the same things may well work the next time.
         if (!j.core && Roll(blazing ? float(g.failBlazing) - 1.5f * ash : float(g.failGentle)))
         {
-            Finish(p, j.in, blazing, ash, ASH, blazing ? Rand(1, 3) : 1, 0, FAILED);
+            std::vector<ObjectGuid> const lost = Lost(p, j.in, blazing);
+            Finish(p, lost, blazing, ash, ASH, blazing ? Rand(1, 3) : 1, 0, Failed(lost.size(), j.in.size()));
             return;
         }
 
@@ -1653,7 +1672,8 @@ namespace
             g_busy.erase(j.hero.guid);
             if (p)
             {
-                if (!Burn(p, j.in, j.ash))
+                std::vector<ObjectGuid> const lost = nonsense ? Lost(p, j.in, j.blazing) : j.in;
+                if (!Burn(p, lost, j.ash))
                     Fail(p, "The things you laid in are no longer there. Nothing was lost.");
                 else
                 {
@@ -1668,7 +1688,7 @@ namespace
                     }
                     Give(p, entry, count, j.hero.guid);
                     ItemTemplate const* t = sObjectMgr->GetItemTemplate(entry);
-                    Send(p, "DONE\t" + std::to_string(entry) + "\t" + std::to_string(count) + "\t" + (nonsense ? std::string(FAILED) : (t ? t->Name1 : "") + "\tNEW"));
+                    Send(p, "DONE\t" + std::to_string(entry) + "\t" + std::to_string(count) + "\t" + (nonsense ? std::string(Failed(lost.size(), j.in.size())) : (t ? t->Name1 : "") + "\tNEW"));
                     if (!j.blazing && !j.core && !nonsense)
                         Learn(p, j.recipe);
                 }
@@ -2131,6 +2151,7 @@ public:
         g.melted[4] = sConfigMgr->GetOption<uint32>("Everember.Magic.Melted.Epic", 90);
         g.companions = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("Everember.Companions", 4), 1, 8);
         g.heirloom = sConfigMgr->GetOption<uint32>("Everember.Heirloom", 1);
+        g.keepGear = sConfigMgr->GetOption<uint32>("Everember.Fail.KeepGear", 2);
         g.failGentle = std::min<uint32>(sConfigMgr->GetOption<uint32>("Everember.Fail.Gentle", 20), 100);
         g.failBlazing = std::min<uint32>(sConfigMgr->GetOption<uint32>("Everember.Fail.Blazing", 35), 100);
         g.gentle = sConfigMgr->GetOption<uint32>("Everember.Fire.Gentle", 10);

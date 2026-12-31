@@ -18,6 +18,9 @@ something to hold, or a drink. The window says which before you press the button
 - *Blazing flame:* something better, something odd, or only ash. Each result is one of a kind. Everember Ash feeds the
   blaze and betters the odds; it is no ingredient.
 
+When only ash is left, weapons, armour and jewellery come back unharmed; everything else is lost
+(`Everember.Fail.KeepGear`).
+
 The fire burns **embers**, 10 for a gentle and 30 for a blazing flame. Slain foes leave them, and they go straight into the
 reliquary, up to 500. They are no item and cannot be traded. If nothing comes of an attempt because the model did not answer,
 no ember is lost.

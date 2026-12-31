@@ -84,6 +84,15 @@ Everember.Fire.Blazing = 30
 Everember.Fail.Gentle = 20
 Everember.Fail.Blazing = 35
 
+#    Everember.Fail.KeepGear
+#        Description: Whether weapons, armour and jewellery that were laid in come back when a combination turns to ash.
+#                     Everything else is lost.
+#        Default:     2 - (with either flame)
+#                     1 - (with the gentle flame only)
+#                     0 - (never: everything is at stake)
+
+Everember.Fail.KeepGear = 2
+
 #    Everember.Fire.Most
 #    Everember.Fire.Begin
 #        Description: How many embers the reliquary holds, and with how many every character begins.
