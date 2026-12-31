@@ -21,6 +21,9 @@ something to hold, or a drink. The window says which before you press the button
 When only ash is left, weapons, armour and jewellery come back unharmed; everything else is lost
 (`Everember.Fail.KeepGear`).
 
+What came out of the reliquary may go in again. In the Book of Embers such a recipe hangs below the thing it grew out of.
+If mod-hearthcraft is there, the gentle flame makes the same of cooking ingredients as a cook who already knows the recipe.
+
 The fire burns **embers**, 10 for a gentle and 30 for a blazing flame. Slain foes leave them, and they go straight into the
 reliquary, up to 500. They are no item and cannot be traded. If nothing comes of an attempt because the model did not answer,
 no ember is lost.

@@ -52,12 +52,47 @@ local function Within(a, c)
 end
 
 local lines = {}
+-- a list of recipes as branches: the shorter first, each below the longest one it grew out of; and below a find
+-- whatever it went into itself
+local function Hang(list, depth, above, grown)
+  table.sort(list, function(x, y) if #x.parts ~= #y.parts then return #x.parts < #y.parts end return x.text < y.text end)
+  local children, roots = {}, {}
+  for i, r in ipairs(list) do
+    local parent
+    for k = i - 1, 1, -1 do if Within(list[k].parts, r.parts) then parent = list[k] break end end
+    if parent then children[parent] = children[parent] or {} tinsert(children[parent], r) else roots[#roots + 1] = r end
+  end
+  local function Add(r, d, parent)
+    lines[#lines + 1] = { depth = math.min(d, 9), recipe = r, parent = parent }
+    for _, c in ipairs(children[r] or {}) do Add(c, d + 1, r) end
+    if grown[r] then Hang(grown[r], d + 1, r, grown) end
+  end
+  for _, r in ipairs(roots) do Add(r, depth, above) end
+end
+
 local function Build()
   wipe(lines)
   local want = search:GetText():lower()
-  local tree, tops = {}, {}
+  local tree, tops, hit, made, grown = {}, {}, {}, {}, {}
   for _, r in pairs(recipes) do
-    if want == "" or r.name:lower():find(want, 1, true) or r.text:lower():find(want, 1, true) then
+    if want == "" or r.name:lower():find(want, 1, true) or r.text:lower():find(want, 1, true) then hit[r] = true end
+    if not made[r.entry] or r.key < made[r.entry].key then made[r.entry] = r end
+  end
+  -- what a find went into again hangs below that find
+  for r in pairs(hit) do
+    r.from = nil
+    for id in r.key:gmatch("%d+") do
+      local from = made[tonumber(id)]
+      if from and from ~= r and hit[from] then
+        r.from = from
+        grown[from] = grown[from] or {}
+        tinsert(grown[from], r)
+        break
+      end
+    end
+  end
+  for r in pairs(hit) do
+    if not r.from then
       if not tree[r.branch] then tree[r.branch] = {} tops[#tops + 1] = r.branch end
       tree[r.branch][r.twig] = tree[r.branch][r.twig] or {}
       tinsert(tree[r.branch][r.twig], r)
@@ -76,19 +111,7 @@ local function Build()
         local closed = open[key] == false and want == ""
         lines[#lines + 1] = { depth = 1, label = twig .. " |cffb09a78(" .. #list .. ")|r", key = key, shut = closed }
         if not closed then
-          -- shortest first; each hangs under the longest recipe it grew out of
-          table.sort(list, function(x, y) if #x.parts ~= #y.parts then return #x.parts < #y.parts end return x.text < y.text end)
-          local children, roots = {}, {}
-          for i, r in ipairs(list) do
-            local parent
-            for k = i - 1, 1, -1 do if Within(list[k].parts, r.parts) then parent = list[k] break end end
-            if parent then children[parent] = children[parent] or {} tinsert(children[parent], r) else roots[#roots + 1] = r end
-          end
-          local function Add(r, depth, parent)
-            lines[#lines + 1] = { depth = depth, recipe = r, parent = parent }
-            for _, c in ipairs(children[r] or {}) do Add(c, depth + 1, r) end
-          end
-          for _, r in ipairs(roots) do Add(r, 2) end
+          Hang(list, 2, nil, grown)
         end
       end
     end
@@ -98,7 +121,9 @@ end
 -- what a grown recipe has that the one above it has not
 local function More(r, parent)
   local left, out = {}, {}
+  if r.from == parent then left[parent.name] = 1 else
   for _, x in ipairs(parent.parts) do left[x] = (left[x] or 0) + 1 end
+  end
   for _, x in ipairs(r.parts) do
     if (left[x] or 0) > 0 then left[x] = left[x] - 1 else out[#out + 1] = x end
   end

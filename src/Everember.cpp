@@ -16,6 +16,7 @@
 #include "Bag.h"
 #include "Chat.h"
 #include "CoaChatBridge.h"
+#include "CraftLink.h"
 #include "CommandScript.h"
 #include "Config.h"
 #include "Creature.h"
@@ -1383,6 +1384,18 @@ namespace
                 Learn(p, j.recipe);
                 return;
             }
+
+        // and what a profession already makes of these things is no riddle either
+        if (!blazing && !j.core)
+        {
+            std::vector<uint32> things;
+            for (ItemTemplate const* t : parts) things.push_back(t->ItemId);
+            if (auto const [made, count] = CraftLink::Known(things); made && sObjectMgr->GetItemTemplate(made))
+            {
+                Finish(p, j.in, false, 0, made, count, 0, sObjectMgr->GetItemTemplate(made)->Name1 + "|nA craft of its own already knows this one.");
+                return;
+            }
+        }
 
         uint32 const minute = uint32(GameTime::GetGameTime().count() / 60);
         if (g_minute[me] != minute) { g_minute[me] = minute; g_asks[me] = 0; }
