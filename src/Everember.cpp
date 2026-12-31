@@ -65,7 +65,7 @@
 namespace
 {
     uint32 constexpr FIRST_ENTRY = 4950000, LAST_ENTRY = 4999999;   // above CoA's own scaled items
-    uint32 constexpr RELIC = 9907000, ASH = 9907001;
+    uint32 constexpr RELIC = 9907000, ASH = 9907001, CORE = 9907002;
     uint32 constexpr LAST_CLASSIC = 60000;     // donors and looks: items every client has
     uint16 constexpr SMSG_PATCH_ITEM_ROW = 0x0932;
     uint32 constexpr MAX_IN = 4, MAX_ASH = 10;
@@ -80,6 +80,8 @@ namespace
         // the fire: what a flame burns, how much fits, what a hero begins with, and what the dead leave of it
         uint32 gentle = 10, blazing = 30, most = 500, begin = 50, failGentle = 20, failBlazing = 35, emberElite = 2, emberRare = 5, emberBoss = 10;
         float ember = 17.0f;
+        float coreNormal = 0.01f, coreElite = 0.1f, coreRare = 1.0f, coreBoss = 2.0f;   // chance that the dead leave a core
+        bool coreSaga = true;      // and one at the end of every saga of mod-personal-journey
         uint32 waitSeconds = 90, perMinute = 6;
         std::string tone = "a dry, dark sense of humour now and then";
     } g;
@@ -293,7 +295,7 @@ namespace
         p->SendDirectMessage(&data);
     }
 
-    bool NeedsRow(uint32 entry) { return Ours(entry) || entry == RELIC || entry == ASH; }
+    bool NeedsRow(uint32 entry) { return Ours(entry) || entry == RELIC || entry == ASH || entry == CORE; }
 
     std::string JsonField(std::string const& text, char const* key)
     {
@@ -802,6 +804,7 @@ namespace
         std::string recipe, ingredients;
         uint32 ash = 0;
         bool blazing = false, toAsh = false;
+        bool core = false;         // an Everember Core is among them: never fails, never plain, never written into the book
     };
 
     std::unordered_map<uint32, Job> g_jobs;      // world thread
@@ -890,7 +893,7 @@ namespace
         o << "\nITS WORDS\n\"name\": two to four words, at most 32 letters, a name of its own that is not in the list above; no colon.\n"
           << "\"line\": one sentence, at most 110 letters, the yellow line under the item. It hints at where the thing came from, with " << (g.tone.empty() ? "a plain voice" : g.tone)
           << ". No numbers, no game terms, nothing from our world.\n"
-          << (j.kind == FROM_FUSION && !j.blazing ? "\"sense\": true if anyone could imagine this out of those things, however odd; false only when nothing at all comes of them, not even a joke.\n"
+          << (j.kind == FROM_FUSION && !j.blazing && !j.core ? "\"sense\": true if anyone could imagine this out of those things, however odd; false only when nothing at all comes of them, not even a joke.\n"
                                                   : "\"sense\": true.\n")
           << "Write in English. Answer with the JSON object only.";
         j.prompt = o.str();
@@ -985,6 +988,53 @@ namespace
     {
         return c->rank == CREATURE_ELITE_WORLDBOSS || (c->flags_extra & CREATURE_FLAG_EXTRA_DUNGEON_BOSS) ? 3 :
                c->rank == CREATURE_ELITE_RARE || c->rank == CREATURE_ELITE_RAREELITE ? 2 : c->rank == CREATURE_ELITE_ELITE ? 1 : 0;
+    }
+
+    // ---- cores ------------------------------------------------------------------------------------------------
+
+    std::unordered_map<uint32, std::string> g_cores;   // by item guid: what the core remembers; world thread
+
+    // The rarest thing there is: from a foe of any kind once in a very long while, and at the end of a saga.
+    void GiveCore(Player* p, std::string const& story)
+    {
+        ItemTemplate const* t = sObjectMgr->GetItemTemplate(CORE);
+        if (!t)
+            return;
+        SendRow(p, t);
+        p->GetSession()->SendItemQuerySingleResponse(CORE);
+        ItemPosCountVec at;
+        if (p->CanStoreNewItem(NULL_BAG, NULL_SLOT, at, CORE, 1) == EQUIP_ERR_OK)
+        {
+            if (Item* item = p->StoreNewItem(at, CORE, true))
+            {
+                uint32 const id = item->GetGUID().GetCounter();
+                g_cores[id] = story;
+                CharacterDatabase.Execute("REPLACE INTO `everember_core` (`item`, `story`) VALUES ({}, '{}')", id, Sql(story));
+                p->SendNewItem(item, 1, true, false);
+            }
+        }
+        else
+        {
+            p->SendItemRetrievalMail(CORE, 1);
+            Say(p, "Your bags are full: something warm waits for you in the mail.");
+        }
+        Send(p, "CORE");
+        p->CastSpell(p, 58832, true);
+        CoaChatBridge::Record(p, 0, p->GetName() + " found an Everember Core, which hardly anyone ever holds.", 7);
+    }
+
+    void LeaveCore(ObjectGuid hero, std::string story);   // handed over on the world thread
+
+    // mod-personal-journey tells every module what happened to a hero; the end of a saga leaves a core.
+    void SagaEnded(Player* p, std::string const& what)
+    {
+        if (!g.on || !g.reliquary || !g.coreSaga || !Real(p) || what.compare(0, 11, "Your saga \"") != 0 || what.find("came to its end") == std::string::npos)
+            return;
+        size_t const end = what.rfind('"');
+        std::string story = "It formed at the end of the saga \"" + (end > 11 ? what.substr(11, end - 11) : std::string("of a hero")) + "\", which " + p->GetName() + " lived through.";
+        if (std::string const more = CoaChatBridge::Recall(p, 0, what, 4); !more.empty())
+            story += " What happened: " + Clean(more, 700);
+        LeaveCore(p->GetGUID(), story);
     }
 
     bool StartRelic(uint32 item, Player* p)
@@ -1280,6 +1330,7 @@ namespace
         j.ash = ash;
         std::vector<ItemTemplate const*> parts;
         std::map<ObjectGuid, uint32> need;
+        std::string memory;
         for (auto const& [bag, slot] : places)
         {
             Item* i = p->GetItemByPos(bag, slot);
@@ -1287,6 +1338,13 @@ namespace
             if (char const* why = WhyNot(p, i)) return Fail(p, i->GetTemplate()->Name1 + ": " + why);
             if (++need[i->GetGUID()] > i->GetCount()) return Fail(p, "You do not have that many of " + i->GetTemplate()->Name1 + ".");
             j.in.push_back(i->GetGUID());
+            if (i->GetEntry() == CORE)
+            {
+                if (j.core) return Fail(p, "One core is enough. Two would not get along.");
+                j.core = true;
+                auto it = g_cores.find(i->GetGUID().GetCounter());
+                memory = it != g_cores.end() && !it->second.empty() ? it->second : "Nobody knows any more where it came from.";
+            }
             parts.push_back(i->GetTemplate());
         }
         std::vector<std::string> keys, names;
@@ -1300,7 +1358,7 @@ namespace
         }
 
         // the gentle flame always gives the same for the same: what somebody found before is there at once
-        if (!blazing)
+        if (!blazing && !j.core)
             if (auto it = g_recipes.find(j.recipe); it != g_recipes.end() && it->second.entry != ASH && sObjectMgr->GetItemTemplate(it->second.entry))
             {
                 Finish(p, j.in, false, 0, it->second.entry, it->second.count, it->second.finder);
@@ -1313,7 +1371,7 @@ namespace
         if (++g_asks[me] > g.perMinute) return Fail(p, "The embers need a moment to breathe.");
 
         // Bad luck. It is not written down: the same things may well work the next time.
-        if (Roll(blazing ? float(g.failBlazing) - 1.5f * ash : float(g.failGentle)))
+        if (!j.core && Roll(blazing ? float(g.failBlazing) - 1.5f * ash : float(g.failGentle)))
         {
             Finish(p, j.in, blazing, ash, ASH, blazing ? Rand(1, 3) : 1, 0, FAILED);
             return;
@@ -1326,32 +1384,38 @@ namespace
         bool drink = false, gear = false;
         for (ItemTemplate const* t : parts)
         {
+            if (t->ItemId == CORE)
+                continue;
             j.sell += t->SellPrice;
             quality = std::max<uint32>(quality, std::min<uint32>(t->Quality, ITEM_QUALITY_LEGENDARY));
             drink = drink || t->Class == ITEM_CLASS_CONSUMABLE || t->Class == ITEM_CLASS_REAGENT;
             if ((t->Class == ITEM_CLASS_WEAPON || t->Class == ITEM_CLASS_ARMOR) && g_gear.count(KeyOf(t)))
             {
                 gear = true;
-                if (!anchor || std::tie(t->Quality, t->ItemLevel) > std::tie(anchor->Quality, anchor->ItemLevel))
+                if (!anchor || std::tie(t->Quality, t->ItemLevel, t->ItemId) > std::tie(anchor->Quality, anchor->ItemLevel, anchor->ItemId))
                     anchor = t;
             }
             level = std::max(level, t->RequiredLevel ? t->RequiredLevel : std::min<uint32>(p->GetLevel(), t->ItemLevel > 5 ? t->ItemLevel - 5 : 1));
         }
-        level = std::min<uint32>(level, p->GetLevel());
+        level = j.core ? p->GetLevel() : std::min<uint32>(level, p->GetLevel());
         j.hero.level = level;
         for (ItemTemplate const* t : parts)
-            alike += std::min<uint32>(t->Quality, ITEM_QUALITY_LEGENDARY) >= quality;
+            if (t->ItemId != CORE)
+                alike += std::min<uint32>(t->Quality, ITEM_QUALITY_LEGENDARY) >= quality;
         if (quality < ITEM_QUALITY_UNCOMMON) quality = ITEM_QUALITY_UNCOMMON;
         else if (alike >= (quality == ITEM_QUALITY_UNCOMMON ? 2u : quality == ITEM_QUALITY_RARE ? 3u : 5u)) ++quality;
         bool const great = blazing && Roll(25.0f + 2.0f * ash);
         if (great) quality = std::min<uint32>(quality + 1, alike >= 3 || quality < ITEM_QUALITY_EPIC ? ITEM_QUALITY_LEGENDARY : ITEM_QUALITY_EPIC);
+        // a core makes at least an epic thing of anything; what is epic already may become a legend
+        if (j.core)
+            quality = quality >= ITEM_QUALITY_LEGENDARY || (quality == ITEM_QUALITY_EPIC && Roll(50.0f)) ? ITEM_QUALITY_LEGENDARY : ITEM_QUALITY_EPIC;
         j.draft.quality = quality;
 
         // magic that went in may live on; otherwise it takes luck, more of it the plainer the thing
         bool fed = false;
         for (ItemTemplate const* t : parts)
             fed = fed || !Magic(t->ItemId).empty();
-        if (great || fed || Roll(float(g.melted[quality])))
+        if (great || fed || j.core || Roll(float(g.melted[quality])))
             j.wonders = std::min<uint32>(quality - 1 + (great ? 1 : 0), 4);
         if (gear)
             AddLooks(j.looks, KeyOf(anchor), level, 14);
@@ -1379,7 +1443,8 @@ namespace
             std::shuffle(drinks.begin(), drinks.end(), g_rng);
             if (drinks.size() > (drink ? 8u : 4u))
                 drinks.resize(drink ? 8 : 4);
-            j.looks.insert(j.looks.end(), drinks.begin(), drinks.end());
+            if (!j.core)   // nobody wants to drink a core
+                j.looks.insert(j.looks.end(), drinks.begin(), drinks.end());
         }
         if (j.looks.empty())
             return Fail(p, "Nothing would come of that.");
@@ -1394,12 +1459,17 @@ namespace
         o << j.hero.name << ", a " << j.hero.cls << ", melted these things together in an old box of living embers" << (blazing ? ", over a roaring flame" : "") << ":\n";
         for (ItemTemplate const* t : parts)
         {
+            if (t->ItemId == CORE)
+                continue;
             o << "- " << t->Name1 << " (" << QualityWord(t->Quality) << (t->InventoryType ? " " + KindWord(t) : "") << ")" << (t->Description.empty() ? "" : ": " + t->Description.substr(0, 120));
             if (std::string const magic = Magic(t->ItemId); !magic.empty())
                 o << " Its magic: " << magic << ".";
             o << "\n";
         }
         o << "The result must be recognisable as made from them: every one of them should echo somewhere in its name, its line or what it does. A finer version of something that went in is a good answer, too.\n";
+        if (j.core)
+            o << "At its heart lies an Everember Core, the rarest thing a hero can find. It remembers: " << memory
+              << "\nThis memory is what the item is really about; the other things only give it a body. Make it worthy of a legend: a grand, serious piece.\n";
         Compose(j, o.str());
         j.id = ++g_jobId;
         Job& kept = g_jobs[j.id] = std::move(j);
@@ -1456,7 +1526,7 @@ namespace
                 return;
             return Drop(a.job, a.ok ? "unusable answer: " + a.text.substr(0, 200) : "the model did not answer");
         }
-        bool const nonsense = j.kind == FROM_FUSION && !j.blazing && JsonField(a.text, "sense") == "false";
+        bool const nonsense = j.kind == FROM_FUSION && !j.blazing && !j.core && JsonField(a.text, "sense") == "false";
         uint32 const number = uint32(std::strtoul(JsonField(a.text, "look").c_str(), nullptr, 10));
         ItemTemplate const* look = j.looks[number && number <= j.looks.size() ? number - 1 : 0];
         uint32 const level = j.hero.level;
@@ -1588,7 +1658,7 @@ namespace
                 else
                 {
                     Pay(p, CostOf(j.blazing));
-                    if (!j.blazing && !nonsense)   // a failure closes nothing: the same things may be tried again
+                    if (!j.blazing && !j.core && !nonsense)   // a failure closes nothing: the same things may be tried again
                     {
                         Recipe r;
                         r.entry = entry; r.count = count; r.finder = j.hero.guid; r.by = j.hero.name; r.text = j.ingredients;
@@ -1599,7 +1669,7 @@ namespace
                     Give(p, entry, count, j.hero.guid);
                     ItemTemplate const* t = sObjectMgr->GetItemTemplate(entry);
                     Send(p, "DONE\t" + std::to_string(entry) + "\t" + std::to_string(count) + "\t" + (nonsense ? std::string(FAILED) : (t ? t->Name1 : "") + "\tNEW"));
-                    if (!j.blazing && !nonsense)
+                    if (!j.blazing && !j.core && !nonsense)
                         Learn(p, j.recipe);
                 }
             }
@@ -1901,10 +1971,11 @@ namespace
 
     // ---- notes from the map threads ------------------------------------------------------------------------------
 
-    struct Note { enum { FOUND, OPEN, GROUP, TALK, TAKE, EMBERS, STOKE } what; ObjectGuid hero, item; uint32 creature = 0; std::string text; };
+    struct Note { enum { FOUND, OPEN, GROUP, TALK, TAKE, EMBERS, STOKE, CORES } what; ObjectGuid hero, item; uint32 creature = 0; std::string text; };
     std::mutex g_inboxLock;
     std::vector<Note> g_inbox;
     void Leave(Note n) { std::lock_guard<std::mutex> lock(g_inboxLock); if (g_inbox.size() < 4096) g_inbox.push_back(std::move(n)); }
+    void LeaveCore(ObjectGuid hero, std::string story) { Leave({ Note::CORES, hero, ObjectGuid::Empty, 0, std::move(story) }); }
 
     void Talk(Player* p, std::string const& text)
     {
@@ -1990,6 +2061,7 @@ namespace
             {
                 case Note::TAKE: break;
                 case Note::EMBERS: SetEmbers(p, Embers(p->GetGUID().GetCounter()) + n.creature); break;
+                case Note::CORES: GiveCore(p, n.text); break;
                 case Note::STOKE: SetEmbers(p, n.creature); break;
                 case Note::FOUND: if (Item* i = p->GetItemByGuid(n.item)) Found(p, i, n.creature); break;
                 case Note::OPEN: Unveil(p, n.item); break;
@@ -2069,6 +2141,11 @@ public:
         g.emberElite = sConfigMgr->GetOption<uint32>("Everember.Embers.Elite", 2);
         g.emberRare = sConfigMgr->GetOption<uint32>("Everember.Embers.Rare", 5);
         g.emberBoss = sConfigMgr->GetOption<uint32>("Everember.Embers.Boss", 10);
+        g.coreNormal = sConfigMgr->GetOption<float>("Everember.Core.Normal", 0.01f);
+        g.coreElite = sConfigMgr->GetOption<float>("Everember.Core.Elite", 0.1f);
+        g.coreRare = sConfigMgr->GetOption<float>("Everember.Core.Rare", 1.0f);
+        g.coreBoss = sConfigMgr->GetOption<float>("Everember.Core.Boss", 2.0f);
+        g.coreSaga = sConfigMgr->GetOption<bool>("Everember.Core.Saga", true);
         g.perMinute = sConfigMgr->GetOption<uint32>("Everember.PerMinute", 6);
         g.tone = sConfigMgr->GetOption<std::string>("Everember.Tone", "a dry, dark sense of humour now and then");
     }
@@ -2079,6 +2156,9 @@ public:
         LoadMade();
         g_before = LocalLevelScaling::ScaledItemTemplateOwner.load();
         LocalLevelScaling::ScaledItemTemplateOwner.store(&Resolve);
+        CharacterDatabase.Execute("DELETE FROM `everember_core` WHERE `item` NOT IN (SELECT `guid` FROM `item_instance`)");
+        if (QueryResult r = CharacterDatabase.Query("SELECT `item`, `story` FROM `everember_core`"))
+            do g_cores[(*r)[0].Get<uint32>()] = (*r)[1].Get<std::string>(); while (r->NextRow());
         CharacterDatabase.Execute("DELETE FROM `everember_relic` WHERE `item` NOT IN (SELECT `guid` FROM `item_instance`)");
         if (QueryResult r = CharacterDatabase.Query("SELECT `item`, `creature`, `zone`, `made` FROM `everember_relic`"))
             do { Relic& x = g_relics[(*r)[0].Get<uint32>()]; x.creature = (*r)[1].Get<uint32>(); x.zone = (*r)[2].Get<uint32>(); x.made = (*r)[3].Get<uint32>(); } while (r->NextRow());
@@ -2099,6 +2179,7 @@ public:
     {
         if (g.on)
             Index();
+        CoaChatBridge::Listeners().push_back(SagaEnded);
     }
 
     void OnUpdate(uint32 diff) override
@@ -2149,7 +2230,7 @@ public:
     // What the dead leave goes straight into the fire of every person who was there; bots may strike the last blow.
     static void Glow(Player* p, Creature* c)
     {
-        if (!g.on || !g.reliquary || !p || !c || !(g.gentle || g.blazing) || c->IsPet() || c->IsSummon())
+        if (!g.on || !g.reliquary || !p || !c || c->IsPet() || c->IsSummon())
             return;
         CreatureTemplate const* t = c->GetCreatureTemplate();
         if (t->type == CREATURE_TYPE_CRITTER || t->type == CREATURE_TYPE_TOTEM || t->type == CREATURE_TYPE_NON_COMBAT_PET)
@@ -2159,7 +2240,13 @@ public:
         {
             if (!Real(m) || !m->IsInMap(c) || !m->IsAtLootRewardDistance(c) || c->GetLevel() + 9 < m->GetLevel())
                 return;
-            uint32 const n = rank == 3 ? g.emberBoss : rank == 2 ? g.emberRare : rank == 1 ? g.emberElite : roll_chance_f(g.ember) ? 1 : 0;
+            uint32 const n = !(g.gentle || g.blazing) ? 0 : rank == 3 ? g.emberBoss : rank == 2 ? g.emberRare : rank == 1 ? g.emberElite : roll_chance_f(g.ember) ? 1 : 0;
+            if (roll_chance_f(rank == 3 ? g.coreBoss : rank == 2 ? g.coreRare : rank == 1 ? g.coreElite : g.coreNormal))
+            {
+                AreaTableEntry const* a = sAreaTableStore.LookupEntry(c->GetZoneId());
+                Leave({ Note::CORES, m->GetGUID(), ObjectGuid::Empty, 0, "It lay in the ashes of " + t->Name + (t->SubName.empty() ? "" : " <" + t->SubName + ">") +
+                    (a ? std::string(", in ") + a->area_name[0] : std::string()) + ", slain by " + m->GetName() + "." });
+            }
             if (n)
                 Leave({ Note::EMBERS, m->GetGUID(), ObjectGuid::Empty, n, "" });
         };
@@ -2259,6 +2346,7 @@ public:
             { "delete",  Delete,  SEC_ADMINISTRATOR, Console::Yes },
             { "reset",   Reset,   SEC_ADMINISTRATOR, Console::Yes },
             { "relic",   Relics,  SEC_GAMEMASTER,    Console::No },
+            { "core",    Cores,   SEC_GAMEMASTER,    Console::No },
             { "embers",  Stoke,   SEC_GAMEMASTER,    Console::No },
         };
         static ChatCommandTable const all = { { "everember", sub } };
@@ -2352,6 +2440,15 @@ public:
             Leave({ Note::STOKE, p->GetGUID(), ObjectGuid::Empty, std::min(count, g.most), "" });
             h->PSendSysMessage("Everember: {} embers for {}.", std::min(count, g.most), p->GetName());
         }
+        return true;
+    }
+
+    // .everember core: a core of the selected creature, or of nothing in particular
+    static bool Cores(ChatHandler* h)
+    {
+        Creature* c = h->getSelectedCreature();
+        Player* p = h->GetSession()->GetPlayer();
+        Leave({ Note::CORES, p->GetGUID(), ObjectGuid::Empty, 0, c ? "It lay in the ashes of " + c->GetName() + ", slain by " + p->GetName() + "." : std::string() });
         return true;
     }
 

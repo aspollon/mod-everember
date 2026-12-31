@@ -109,6 +109,23 @@ Everember.Embers.Elite = 2
 Everember.Embers.Rare = 5
 Everember.Embers.Boss = 10
 
+#    Everember.Core.Normal
+#    Everember.Core.Elite
+#    Everember.Core.Rare
+#    Everember.Core.Boss
+#    Everember.Core.Saga
+#        Description: The Everember Core, the rarest thing of all. It goes into the reliquary with one to three other things,
+#                     never fails and always gives at least an epic item for the hero's level, about what the core remembers.
+#                     Chance in percent that a slain creature leaves one to each person who was there, and whether the end
+#                     of a saga (mod-personal-journey) always leaves one.
+#        Default:     0.01, 0.1, 1, 2, 1
+
+Everember.Core.Normal = 0.01
+Everember.Core.Elite = 0.1
+Everember.Core.Rare = 1
+Everember.Core.Boss = 2
+Everember.Core.Saga = 1
+
 #    Everember.PerMinute
 #        Description: How many new combinations one character may try in a minute (each asks the language model).
 #        Default:     6

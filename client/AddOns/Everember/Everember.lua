@@ -73,7 +73,7 @@ local function Lay(bag, slot, into)
   else
     into.bag, into.slot, into.id, into.link = bag, slot, id, link
   end
-  E.result = nil
+  E.result, E.word = nil, nil
   PlaySound("igMainMenuOptionCheckBoxOn")
   Redraw()
 end
@@ -103,6 +103,14 @@ for i, at in ipairs({ { 394, 274 }, { 640, 530 }, { 394, 786 }, { 148, 530 } }) 
   p.icon = p:CreateTexture(nil, "ARTWORK")
   p.icon:SetAllPoints()
   p.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  -- it takes two things: as many free places glow as are still needed
+  p.need = p:CreateTexture(nil, "OVERLAY")
+  p.need:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+  p.need:SetBlendMode("ADD")
+  p.need:SetVertexColor(1, 0.75, 0.3)
+  p.need:SetPoint("CENTER")
+  p.need:SetSize(170 * SCALE, 170 * SCALE)
+  p.need:Hide()
   p:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
   p:SetScript("OnReceiveDrag", function(self) DropHere(self) end)
   p:SetScript("OnClick", function(self)
@@ -117,6 +125,7 @@ for i, at in ipairs({ { 394, 274 }, { 640, 530 }, { 394, 786 }, { 148, 530 } }) 
       GameTooltip:AddLine("Click to take it out.", 0.7, 0.7, 0.7)
     else
       GameTooltip:AddLine("Drag something here, or Alt-click it in your bags.", 1, 1, 1, true)
+      GameTooltip:AddLine("Two things are enough, four are the most. Which place and which order makes no difference.", 1, 0.82, 0, true)
       GameTooltip:AddLine("What you lay in is used up when something comes of it.", 0.7, 0.7, 0.7, true)
     end
     GameTooltip:Show()
@@ -287,6 +296,21 @@ go:SetScript("OnClick", function()
   if dear then StaticPopup_Show("EVEREMBER_SURE", dear) else Burn() end
 end)
 
+-- the finest thing to wear or to wield says what kind of thing comes out, wherever it lies (the realm decides the same way)
+local NOT_WORN = { INVTYPE_BAG = 1, INVTYPE_BODY = 1, INVTYPE_TABARD = 1, INVTYPE_QUIVER = 1, INVTYPE_AMMO = 1, INVTYPE_THROWN = 1 }
+local function Shape()
+  local best, bq, bl, bid
+  for _, p in ipairs(places) do
+    if p.id then
+      local _, link, q, level, _, _, _, _, slot = GetItemInfo(p.id)
+      if slot and slot ~= "" and not NOT_WORN[slot] and (not best or q > bq or q == bq and (level > bl or level == bl and p.id > bid)) then
+        best, bq, bl, bid = link, q, level, p.id
+      end
+    end
+  end
+  return best and "The same kind of thing as\n" .. best or "Jewellery, a cloak or a drink may come of it."
+end
+
 function Redraw()
   local n = 0
   for _, p in ipairs(places) do
@@ -297,6 +321,10 @@ function Redraw()
     else
       p.icon:SetTexture(nil)
     end
+  end
+  local missing = burning and 0 or E.result and n == 0 and 0 or 2 - n
+  for _, p in ipairs(places) do
+    if not p.id and missing > 0 then p.need:Show() missing = missing - 1 else p.need:Hide() end
   end
   E.ash = math.min(E.ash or 0, GetItemCount(ASH))
   flame.icon:SetTexture(E.blazing and "Interface\\Icons\\Spell_Fire_Immolation" or "Interface\\Icons\\Spell_Fire_Fire")
@@ -323,7 +351,7 @@ function Redraw()
     go.text:SetText("Combine")
     local low = E.embers < Cost()
     if n >= 2 and not low then go:Enable() go.text:SetTextColor(1, 0.87, 0.56) else go:Disable() go.text:SetTextColor(0.6, 0.5, 0.35) end
-    word:SetText(low and ("|cffff7040The fire is too low.|r " .. Cost() .. " embers are needed.") or E.word or (n < 2 and "Lay in two to four things." or ""))
+    word:SetText(low and ("|cffff7040The fire is too low.|r " .. Cost() .. " embers are needed.") or E.word or (n < 2 and "Lay in two to four things." or Shape()))
   end
 end
 E.Redraw = Redraw
@@ -411,6 +439,7 @@ function on.DONE(id, count, name, new)
   Redraw()
 end
 function on.UNVEIL(id) Reveal(tonumber(id)) end
+function on.CORE() UIErrorsFrame:AddMessage("An Everember Core! It remembers something.", 1, 0.6, 0.2) PlaySoundFile("Sound\\Spells\\PVPFlagTaken.wav") end
 function on.READY() UIErrorsFrame:AddMessage("The ash on your relic is stirring. Right-click it.", 1, 0.7, 0.3) PlaySound("igQuestLogOpen") end
 function on.PLACES(...)
   for _, p in ipairs(places) do Clear(p) end
@@ -440,11 +469,46 @@ ev:SetScript("OnEvent", function(self, event, prefix, text, channel, sender)
   end
 end)
 
+-- ---- what this thing is, for whoever opens it the first time -----------------------------------------------------------
+local tell = CreateFrame("Button", nil, f)
+tell:SetSize(570 * SCALE, 590 * SCALE)
+At(tell, 394, 520)
+tell:SetFrameLevel(f:GetFrameLevel() + 20)
+tell:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+  tile = true, tileSize = 32, edgeSize = 24, insets = { left = 6, right = 6, top = 6, bottom = 6 } })
+tell:SetBackdropColor(0.45, 0.3, 0.2, 1)
+tell.head = Text(tell, 18)
+tell.head:SetPoint("TOP", 0, -20)
+tell.head:SetText("What is this?")
+tell.text = tell:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+tell.text:SetPoint("TOP", 0, -50)
+tell.text:SetWidth(490 * SCALE)
+tell.text:SetJustifyH("LEFT")
+tell.text:SetText("Lay in |cffffc864two to four things|r from your bags and press Combine. They melt into |cffffc864one new thing|r that nobody has seen before.\n\n" ..
+  "|cffffc864Order and place make no difference.|r What you lay in is used up, and sometimes all that is left is ash.\n\n" ..
+  "To make a staff out of a staff, lay it in with anything else: |cffffc864the finest thing you could wear or wield says what kind of thing it becomes.|r\n\n" ..
+  "The same things always make the same thing. What you find is written into your book, at the top right.\n\n" ..
+  "Each time costs |cffff9a3cembers|r. Slain foes leave them, and they fall in by themselves.")
+tell.close = Text(tell, 14, 1, 0.75, 0.4)
+tell.close:SetPoint("BOTTOM", 0, 18)
+tell.close:SetText("Click to begin")
+tell:SetScript("OnClick", function(self) self:Hide() EveremberDB = EveremberDB or {} EveremberDB.told = true PlaySound("igMainMenuOptionCheckBoxOn") end)
+tell:Hide()
+local ask = CreateFrame("Button", nil, f)
+ask:SetSize(24, 24)
+At(ask, 98, 210)
+ask:SetNormalTexture("Interface\\GossipFrame\\ActiveQuestIcon")
+ask:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+ask:SetScript("OnClick", function() if tell:IsShown() then tell:Hide() else tell:Show() end end)
+ask:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT") GameTooltip:AddLine("What is this?") GameTooltip:Show() end)
+ask:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
 function E.Toggle()
   if f:IsShown() then f:Hide() return end
   if E.open == false then DEFAULT_CHAT_FRAME:AddMessage("|cffff9a3cEverember:|r the reliquary sleeps on this realm.") return end
   E.word = nil
   f:Show()
+  if not (EveremberDB and EveremberDB.told) then tell:Show() end
   Redraw()
 end
 f:SetScript("OnShow", function() PlaySound("igCharacterInfoOpen") if not IsBagOpen(0) then OpenAllBags() end end)

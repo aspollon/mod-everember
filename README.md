@@ -8,6 +8,10 @@ creature, this place, for your class. A few seconds later you can unveil it with
 **The Everember Reliquary.** Every character owns it: the button on the minimap, or `/reliquary`. Lay in two to four things,
 anything but quest items, mounts and companions.
 
+Order and place make no difference. If something to wear or to wield is among them, the finest of those pieces says what kind
+of thing comes out: a staff and a piece of meat make a staff. If nothing of that sort went in, it becomes jewellery, a cloak,
+something to hold, or a drink. The window says which before you press the button.
+
 - *Gentle flame:* the same things always make the same thing, for everyone on the realm. A new recipe may turn to ash
   first (20 %) and work the next time; a known one never fails. It is written into your Book of
   Embers, sorted as a tree: Weapons, Daggers, the recipe, and below it every recipe that adds one more thing.
@@ -17,6 +21,11 @@ anything but quest items, mounts and companions.
 The fire burns **embers**, 10 for a gentle and 30 for a blazing flame. Slain foes leave them, and they go straight into the
 reliquary, up to 500. They are no item and cannot be traded. If nothing comes of an attempt because the model did not answer,
 no ember is lost.
+
+**Everember Cores.** The rarest thing of all: once in a very long while a slain foe leaves one, bosses and rare creatures
+more readily, and the end of a saga of mod-personal-journey always does. A core remembers where it came from. Lay it into the
+reliquary with one to three other things: it never fails and always gives at least an epic item for your level that tells of
+this memory. Epic things beside it may make it legendary.
 
 The model decides freely what a thing is like: name, story, looks, stats, a curse, companions that walk and fight beside
 you while you wear it, a creature's shape, any fair spell in the game, a change of size. The realm measures the strength.
@@ -32,6 +41,7 @@ you while you wear it, a creature's shape, any fair spell in the game, a change 
 | Command | |
 |---|---|
 | `.everember relic` | a veiled relic of the selected creature, to try it out |
+| `.everember core` | an Everember Core, from the selected creature if there is one |
 | `.everember embers <number>` | fills the fire of the selected character, or your own |
 | `.everember find <letters>` | made items by name, the newest first |
 | `.everember info <number or link>` | what an item is made of, and its recipe |
