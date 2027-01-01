@@ -41,6 +41,7 @@
 #include "SpellMgr.h"
 #include "StringFormat.h"
 #include "TemporarySummon.h"
+#include "UnitScript.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -2235,7 +2236,7 @@ private:
 class EveremberPlayer : public PlayerScript
 {
 public:
-    EveremberPlayer() : PlayerScript("EveremberPlayer", { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOOT_ITEM, PLAYERHOOK_ON_STORE_NEW_ITEM, PLAYERHOOK_ON_BEFORE_OPEN_ITEM, PLAYERHOOK_ON_CREATURE_KILL, PLAYERHOOK_ON_CREATURE_KILLED_BY_PET, PLAYERHOOK_ON_BEFORE_SEND_CHAT_MESSAGE }) { }
+    EveremberPlayer() : PlayerScript("EveremberPlayer", { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOOT_ITEM, PLAYERHOOK_ON_STORE_NEW_ITEM, PLAYERHOOK_ON_BEFORE_OPEN_ITEM, PLAYERHOOK_ON_BEFORE_SEND_CHAT_MESSAGE }) { }
 
     void OnPlayerLogin(Player* p) override
     {
@@ -2258,9 +2259,52 @@ public:
             Leave({ Note::FOUND, p->GetGUID(), item->GetGUID(), from.GetEntry(), "" });
     }
 
-    void OnPlayerCreatureKill(Player* p, Creature* c) override { Glow(p, c); }
-    void OnPlayerCreatureKilledByPet(Player* p, Creature* c) override { Glow(p, c); }
+    bool OnPlayerBeforeOpenItem(Player* p, Item* item) override
+    {
+        if (!item || item->GetEntry() != RELIC)
+            return true;
+        // The client has locked the thing and waits for its loot window; until it hears that there is none, it loots
+        // nothing else, corpses included.
+        p->SendEquipError(EQUIP_ERR_NONE, item, nullptr);
+        p->SendLootRelease(item->GetGUID());
+        Leave({ Note::OPEN, p->GetGUID(), item->GetGUID(), 0, "" });
+        return false;
+    }
 
+    void OnPlayerBeforeSendChatMessage(Player* p, uint32& type, uint32& lang, std::string& msg) override
+    {
+        if (p && lang == LANG_ADDON && type == CHAT_MSG_WHISPER && msg.compare(0, 6, "EVR\tQ~") == 0 && Real(p))
+            Leave({ Note::TALK, p->GetGUID(), ObjectGuid::Empty, 0, msg.substr(6, 200) });
+    }
+};
+
+class EveremberDeaths : public UnitScript
+{
+public:
+    EveremberDeaths() : UnitScript("EveremberDeaths", true, { UNITHOOK_ON_UNIT_DEATH }) { }
+
+    // Whoever may loot the body has earned its embers, whatever struck the last blow. The player hooks for a kill know
+    // only the player, his pet and his totem: the undead of a Necromancer and every other guardian left nothing.
+    void OnUnitDeath(Unit* unit, Unit* killer) override
+    {
+        Creature* c = unit ? unit->ToCreature() : nullptr;
+        if (!c || !g.on || !g.reliquary)
+            return;
+        Player* p = c->GetLootRecipient();
+        if (!p || !p->IsInMap(c))
+        {
+            p = nullptr;
+            if (Group* group = c->GetLootRecipientGroup())
+                for (GroupReference* r = group->GetFirstMember(); r && !p; r = r->next())
+                    if (Player* m = r->GetSource(); m && m->IsInMap(c))
+                        p = m;
+        }
+        if (!p && killer)
+            p = killer->GetCharmerOrOwnerPlayerOrPlayerItself();
+        Glow(p, c);
+    }
+
+private:
     // What the dead leave goes straight into the fire of every person who was there; bots may strike the last blow.
     static void Glow(Player* p, Creature* c)
     {
@@ -2292,24 +2336,6 @@ public:
         }
         else
             one(p);
-    }
-
-    bool OnPlayerBeforeOpenItem(Player* p, Item* item) override
-    {
-        if (!item || item->GetEntry() != RELIC)
-            return true;
-        // The client has locked the thing and waits for its loot window; until it hears that there is none, it loots
-        // nothing else, corpses included.
-        p->SendEquipError(EQUIP_ERR_NONE, item, nullptr);
-        p->SendLootRelease(item->GetGUID());
-        Leave({ Note::OPEN, p->GetGUID(), item->GetGUID(), 0, "" });
-        return false;
-    }
-
-    void OnPlayerBeforeSendChatMessage(Player* p, uint32& type, uint32& lang, std::string& msg) override
-    {
-        if (p && lang == LANG_ADDON && type == CHAT_MSG_WHISPER && msg.compare(0, 6, "EVR\tQ~") == 0 && Real(p))
-            Leave({ Note::TALK, p->GetGUID(), ObjectGuid::Empty, 0, msg.substr(6, 200) });
     }
 };
 
@@ -2504,6 +2530,7 @@ void AddSC_everember()
     new EveremberCommands();
     new EveremberWorld();
     new EveremberPlayer();
+    new EveremberDeaths();
     new EveremberLoot();
     new EveremberServer();
 }
