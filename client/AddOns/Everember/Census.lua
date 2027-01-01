@@ -290,11 +290,12 @@ end
 function E.on.GMEND() waiting = false Fresh() end
 function E.on.GMGONE(count) DEFAULT_CHAT_FRAME:AddMessage("|cffff9a3cEverember:|r " .. count .. (count == "1" and " thing is" or " things are") .. " gone, with every copy and recipe.") end
 
+local wanted = false
 function E.Census()
   if b:IsShown() then b:Hide() return end
-  if (E.keeper or 0) < 1 then DEFAULT_CHAT_FRAME:AddMessage("|cffff9a3cEverember:|r only game masters may see that.") return end
-  b:Show()
-  Look()
+  if (E.keeper or 0) >= 1 then b:Show() Look() return end
+  wanted = true
+  E.Ask("HELLO")   -- perhaps the realm had not answered yet, or the rank is new
 end
 
 local key = CreateFrame("Button", "EveremberCensusKey", E.frame)
@@ -306,5 +307,12 @@ key:SetScript("OnClick", E.Census)
 key:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT") GameTooltip:AddLine("Everything the embers made") GameTooltip:AddLine("For game masters: who has what, and a way to tidy up.", 1, 1, 1) GameTooltip:Show() end)
 key:SetScript("OnLeave", function() GameTooltip:Hide() end)
 key:Hide()
-function E.Keeper() if (E.keeper or 0) >= 1 then key:Show() else key:Hide() end end
+function E.Keeper()
+  if (E.keeper or 0) >= 1 then key:Show() else key:Hide() end
+  if not wanted then return end
+  wanted = false
+  if (E.keeper or 0) >= 1 then b:Show() Look()
+  elseif E.old then DEFAULT_CHAT_FRAME:AddMessage("|cffff9a3cEverember:|r this realm still runs an older Everember. Update the module and rebuild the server to see that window.")
+  else DEFAULT_CHAT_FRAME:AddMessage("|cffff9a3cEverember:|r only game masters may see that.") end
+end
 E.Keeper()

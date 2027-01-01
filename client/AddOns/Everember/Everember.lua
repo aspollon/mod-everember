@@ -443,6 +443,7 @@ end
 -- ---- what the realm says ------------------------------------------------------------------------------------------
 local on = {}
 function on.HELLO(open, ashId, most, embers, full, gentle, blaze, keeper)
+  E.old = keeper == nil              -- a realm with an Everember from before this window
   E.keeper = tonumber(keeper) or 0   -- 1 a game master, 2 one who may take things back
   if E.Keeper then E.Keeper() end
   E.open = open == "1"

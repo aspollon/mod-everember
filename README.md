@@ -59,7 +59,7 @@ you while you wear it, a creature's shape, any fair spell in the game, a change 
 | `.everember find <letters>` | made items by name, the newest first |
 | `.everember info <number or link>` | what an item is made of, and its recipe |
 | `.everember delete <number or link>` | takes this item from everyone and forgets its recipe |
-| `.everember reset confirm` | takes every made item from everyone and forgets all recipes |
+| `.everember reset confirm` | takes every made item, and with mod-hearthcraft every invented dish, from everyone and forgets all recipes |
 
 Characters who are offline lose deleted items when they log in; mail, auctions and guild banks are cleaned at the next start.
 Do not remove the module while people carry made items: the server deletes items it does not know.

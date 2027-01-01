@@ -174,6 +174,13 @@ namespace
         for (auto& d : t.Damage) { d.DamageMin *= body; d.DamageMax *= body; }
     }
 
+    // Some looks have no icon at all: the game would show a question mark.
+    bool HasIcon(uint32 display)
+    {
+        ItemDisplayInfoEntry const* x = display ? sItemDisplayInfoStore.LookupEntry(display) : nullptr;
+        return x && x->inventoryIcon && *x->inventoryIcon;
+    }
+
     std::unique_ptr<ItemTemplate> Build(Made const& m)
     {
         ItemTemplate const* donor = sObjectMgr->GetItemTemplate(m.donor);
@@ -185,7 +192,7 @@ namespace
         t->Name1 = m.name;
         t->Description = m.flavor;
         t->Quality = m.quality;
-        if (look)
+        if (look && (HasIcon(look->DisplayInfoID) || !HasIcon(t->DisplayInfoID)))
         {
             t->DisplayInfoID = look->DisplayInfoID;
             t->Material = look->Material;
@@ -373,7 +380,7 @@ namespace
 
     bool Presentable(ItemTemplate const* t)
     {
-        if (t->ItemId > LAST_CLASSIC || !t->DisplayInfoID || t->Name1.size() < 4)
+        if (t->ItemId > LAST_CLASSIC || !HasIcon(t->DisplayInfoID) || t->Name1.size() < 4)
             return false;
         for (char const* bad : { "Test", "TEST", "test ", "Monster", "Deprecated", "DEPRECATED", "OLD", "PH]", "[PH", "Unused", "UNUSED",
                                  "QA", "DEBUG", "NPC Equip", "(old", "2200", "90 Epic", "90 Green", "63 Blue", "Conjured", "zz", "DND" })
@@ -2346,6 +2353,8 @@ namespace
 
     void SendOwned(Player* p)
     {
+        for (uint32 entry : { RELIC, ASH, CORE })
+            SendRow(p, sObjectMgr->GetItemTemplate(entry));
         ItemTemplate const* last = nullptr;
         auto one = [&](Item* i) { if (i && NeedsRow(i->GetEntry())) SendRow(p, last = i->GetTemplate()); };
         for (uint8 s = EQUIPMENT_SLOT_START; s < BANK_SLOT_BAG_END; ++s)
@@ -2460,7 +2469,14 @@ private:
 class EveremberPlayer : public PlayerScript
 {
 public:
-    EveremberPlayer() : PlayerScript("EveremberPlayer", { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOOT_ITEM, PLAYERHOOK_ON_STORE_NEW_ITEM, PLAYERHOOK_ON_BEFORE_OPEN_ITEM, PLAYERHOOK_ON_BEFORE_SEND_CHAT_MESSAGE }) { }
+    EveremberPlayer() : PlayerScript("EveremberPlayer", { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_SEND_INITIAL_PACKETS_BEFORE_ADD_TO_MAP, PLAYERHOOK_ON_LOOT_ITEM, PLAYERHOOK_ON_STORE_NEW_ITEM, PLAYERHOOK_ON_BEFORE_OPEN_ITEM, PLAYERHOOK_ON_BEFORE_SEND_CHAT_MESSAGE }) { }
+
+    // Before the client makes its first item: bags drawn without these rows show question marks until something moves.
+    void OnPlayerSendInitialPacketsBeforeAddToMap(Player* p, WorldPacket&) override
+    {
+        if (Real(p))
+            SendOwned(p);
+    }
 
     void OnPlayerLogin(Player* p) override
     {
@@ -2706,10 +2722,12 @@ public:
     {
         if (std::string(text) != "confirm")
         {
-            h->SendSysMessage("Everember: this takes EVERY made item from EVERY hero and forgets all recipes. If you are sure: .everember reset confirm");
+            h->SendSysMessage("Everember: this takes EVERY made item and EVERY invented dish from EVERY hero and forgets all their recipes. If you are sure: .everember reset confirm");
             return true;
         }
         Leave({ Note::TAKE, Asker(h), ObjectGuid::Empty, 0, "" });
+        for (CraftLink::ResetFn const& also : CraftLink::Resets())   // the dishes of mod-hearthcraft
+            also();
         return true;
     }
 
