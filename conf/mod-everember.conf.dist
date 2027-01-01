@@ -118,6 +118,16 @@ Everember.Embers.Elite = 2
 Everember.Embers.Rare = 5
 Everember.Embers.Boss = 10
 
+#    Everember.Embers.Dungeon.Chance
+#    Everember.Embers.Dungeon.Boss
+#        Description: In dungeons and raids nearly everything is elite. Their ordinary foes leave one ember with this chance in
+#                     percent, whatever Embers.Elite says, and relics and cores as seldom as common creatures. Dungeon bosses
+#                     leave this many; raid bosses leave Embers.Boss. A whole dungeon comes to about 30 to 40 embers.
+#        Default:     10, 5
+
+Everember.Embers.Dungeon.Chance = 10
+Everember.Embers.Dungeon.Boss = 5
+
 #    Everember.Core.Normal
 #    Everember.Core.Elite
 #    Everember.Core.Rare

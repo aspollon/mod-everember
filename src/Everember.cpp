@@ -83,7 +83,8 @@ namespace
         uint32 melted[8] = { 0, 0, 35, 65, 90, 100, 0, 0 };  // the same for what comes out of the reliquary
         uint32 heirloom = 1, companions = 4;
         // the fire: what a flame burns, how much fits, what a hero begins with, and what the dead leave of it
-        uint32 gentle = 10, blazing = 30, most = 500, begin = 50, failGentle = 20, failBlazing = 35, keepGear = 2, emberElite = 2, emberRare = 5, emberBoss = 10;
+        uint32 gentle = 10, blazing = 30, most = 500, begin = 50, failGentle = 20, failBlazing = 35, keepGear = 2, emberElite = 2, emberRare = 5, emberBoss = 10, emberDungeonBoss = 5;
+        float emberDungeon = 10.0f;
         float ember = 17.0f;
         float coreNormal = 0.01f, coreElite = 0.1f, coreRare = 1.0f, coreBoss = 2.0f;   // chance that the dead leave a core
         bool coreSaga = true;      // and one at the end of every saga of mod-personal-journey
@@ -1014,6 +1015,14 @@ namespace
     {
         return c->rank == CREATURE_ELITE_WORLDBOSS || (c->flags_extra & CREATURE_FLAG_EXTRA_DUNGEON_BOSS) ? 3 :
                c->rank == CREATURE_ELITE_RARE || c->rank == CREATURE_ELITE_RAREELITE ? 2 : c->rank == CREATURE_ELITE_ELITE ? 1 : 0;
+    }
+
+    // Where nearly everything is an elite, an elite is nothing special: the ordinary foes of a dungeon or a raid count as
+    // common ones. Only its bosses and the rare stand out.
+    uint32 RankAt(Creature const* c)
+    {
+        uint32 const rank = RankOf(c->GetCreatureTemplate());
+        return rank == 1 && c->GetMap()->IsDungeon() ? 0 : rank;
     }
 
     // ---- cores ------------------------------------------------------------------------------------------------
@@ -2403,6 +2412,8 @@ public:
         g.emberElite = sConfigMgr->GetOption<uint32>("Everember.Embers.Elite", 2);
         g.emberRare = sConfigMgr->GetOption<uint32>("Everember.Embers.Rare", 5);
         g.emberBoss = sConfigMgr->GetOption<uint32>("Everember.Embers.Boss", 10);
+        g.emberDungeon = sConfigMgr->GetOption<float>("Everember.Embers.Dungeon.Chance", 10.0f);
+        g.emberDungeonBoss = sConfigMgr->GetOption<uint32>("Everember.Embers.Dungeon.Boss", 5);
         g.coreNormal = sConfigMgr->GetOption<float>("Everember.Core.Normal", 0.01f);
         g.coreElite = sConfigMgr->GetOption<float>("Everember.Core.Elite", 0.1f);
         g.coreRare = sConfigMgr->GetOption<float>("Everember.Core.Rare", 1.0f);
@@ -2553,12 +2564,14 @@ private:
         CreatureTemplate const* t = c->GetCreatureTemplate();
         if (t->type == CREATURE_TYPE_CRITTER || t->type == CREATURE_TYPE_TOTEM || t->type == CREATURE_TYPE_NON_COMBAT_PET)
             return;
-        uint32 const rank = RankOf(t);
+        uint32 const rank = RankAt(c);
+        bool const dungeon = c->GetMap()->IsDungeon(), raid = c->GetMap()->IsRaid();
         auto one = [&](Player* m)
         {
             if (!Real(m) || !m->IsInMap(c) || !m->IsAtLootRewardDistance(c) || c->GetLevel() + 9 < m->GetLevel())
                 return;
-            uint32 const n = !(g.gentle || g.blazing) ? 0 : rank == 3 ? g.emberBoss : rank == 2 ? g.emberRare : rank == 1 ? g.emberElite : roll_chance_f(g.ember) ? 1 : 0;
+            uint32 const n = !(g.gentle || g.blazing) ? 0 : rank == 3 ? (dungeon && !raid ? g.emberDungeonBoss : g.emberBoss) : rank == 2 ? g.emberRare : rank == 1 ? g.emberElite :
+                roll_chance_f(dungeon ? g.emberDungeon : g.ember) ? 1 : 0;
             if (roll_chance_f(rank == 3 ? g.coreBoss : rank == 2 ? g.coreRare : rank == 1 ? g.coreElite : g.coreNormal))
             {
                 AreaTableEntry const* a = sAreaTableStore.LookupEntry(c->GetZoneId());
@@ -2594,7 +2607,7 @@ public:
         if (!c || !body || c->type == CREATURE_TYPE_CRITTER || c->type == CREATURE_TYPE_TOTEM || c->type == CREATURE_TYPE_NON_COMBAT_PET ||
             body->GetLevel() + 9 < owner->GetLevel())   // no farming what is far below
             return;
-        uint32 const rank = RankOf(c);
+        uint32 const rank = RankAt(body);
         if (!roll_chance_f(rank == 3 ? g.boss : rank == 2 ? g.rare : rank == 1 ? g.elite : g.normal))
             return;
         if (Group* group = owner->GetGroup())
