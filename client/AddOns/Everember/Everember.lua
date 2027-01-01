@@ -442,7 +442,9 @@ end
 
 -- ---- what the realm says ------------------------------------------------------------------------------------------
 local on = {}
-function on.HELLO(open, ashId, most, embers, full, gentle, blaze)
+function on.HELLO(open, ashId, most, embers, full, gentle, blaze, keeper)
+  E.keeper = tonumber(keeper) or 0   -- 1 a game master, 2 one who may take things back
+  if E.Keeper then E.Keeper() end
   E.open = open == "1"
   E.embers, E.most, E.gentle, E.blaze = tonumber(embers) or 0, tonumber(full) or 500, tonumber(gentle) or 0, tonumber(blaze) or 0
   ASH, MAX_ASH = tonumber(ashId) or ASH, tonumber(most) or MAX_ASH
@@ -548,7 +550,7 @@ end
 f:SetScript("OnShow", function() PlaySound("igCharacterInfoOpen") if not IsBagOpen(0) then OpenAllBags() end end)
 f:SetScript("OnHide", function() undress = nil PlaySound("igCharacterInfoClose") end)
 SLASH_EVEREMBER1, SLASH_EVEREMBER2 = "/reliquary", "/everember"
-SlashCmdList.EVEREMBER = E.Toggle
+SlashCmdList.EVEREMBER = function(text) if (text or ""):lower():match("^%s*gm") and E.Census then E.Census() else E.Toggle() end end
 
 -- ---- the button on the minimap ------------------------------------------------------------------------------------
 local b = CreateFrame("Button", "EveremberMinimapButton", Minimap)

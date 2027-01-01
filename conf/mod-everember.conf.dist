@@ -135,6 +135,14 @@ Everember.Core.Rare = 1
 Everember.Core.Boss = 2
 Everember.Core.Saga = 1
 
+#    Everember.Forget.Days
+#        Description: A find that is in nobody's book (from a relic, a blazing flame or a core) is forgotten this many days after
+#                     its last copy was sold, thrown away or burnt; until then it can still be bought back. What a recipe makes
+#                     always stays. Game masters see everything that exists under /reliquary gm. 0: nothing is ever forgotten.
+#        Default:     14
+
+Everember.Forget.Days = 14
+
 #    Everember.PerMinute
 #        Description: How many new combinations one character may try in a minute (each asks the language model).
 #        Default:     6

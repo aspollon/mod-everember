@@ -29,6 +29,12 @@ The fire burns **embers**, 10 for a gentle and 30 for a blazing flame. Slain foe
 reliquary, up to 500. They are no item and cannot be traded. If nothing comes of an attempt because the model did not answer,
 no ember is lost.
 
+**Tidying up.** What a relic, a blazing flame or a core makes is made for one hero and never comes up for anybody else. When
+its last copy is sold, thrown away or burnt, it can still be bought back for `Everember.Forget.Days` (14) days and is then
+forgotten for good. What a recipe makes always stays. Game masters open `/reliquary gm` (or the key beside the reliquary):
+every made thing, for whom and when it was made, how many copies there are, who wears or keeps them, and how many heroes have
+the recipe. Administrators can mark things there and remove them, or remove everything unused at once.
+
 **Everember Cores.** The rarest thing of all: once in a very long while a slain foe leaves one, bosses and rare creatures
 more readily, and the end of a saga of mod-personal-journey always does. A core remembers where it came from. Lay it into the
 reliquary with one to three other things: it never fails and always gives at least an epic item for your level that tells of

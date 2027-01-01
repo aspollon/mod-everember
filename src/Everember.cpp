@@ -19,6 +19,7 @@
 #include "CraftLink.h"
 #include "CommandScript.h"
 #include "Config.h"
+#include "AsyncCallbackProcessor.h"
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "DBCStores.h"
@@ -33,6 +34,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "QueryCallback.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -51,6 +53,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -85,6 +88,7 @@ namespace
         float coreNormal = 0.01f, coreElite = 0.1f, coreRare = 1.0f, coreBoss = 2.0f;   // chance that the dead leave a core
         bool coreSaga = true;      // and one at the end of every saga of mod-personal-journey
         uint32 waitSeconds = 90, perMinute = 6;
+        uint32 forget = 14;        // days until a find nobody has any more is forgotten; 0 never
         std::string tone = "a dry, dark sense of humour now and then";
     } g;
 
@@ -102,13 +106,16 @@ namespace
         uint32 trigger = 0, cooldown = 0;
         float ppm = 0;
         std::string name, flavor;
-        bool dead = false;     // taken back by a game master: gone from the bags, but its number is never used again
+        uint32 origin = 0, born = 0, lost = 0; // 1 a relic, 2 the reliquary; when; since when nobody has one
+        std::string hero;                      // for whom it was made
+        bool dead = false;     // taken back by a game master: gone from the bags; the row goes at the next start, its number is never given twice
         std::unique_ptr<ItemTemplate> proto;
     };
 
     std::shared_mutex g_madeLock;
     std::unordered_map<uint32, Made> g_made;
     uint32 g_next = FIRST_ENTRY;
+    bool g_snapshots = false;              // the core remembers sold and deleted things exactly
     LocalLevelScaling::ScaledItemTemplateResolver g_before = nullptr;
 
     bool Ours(uint32 entry) { return entry >= FIRST_ENTRY && entry <= LAST_ENTRY; }
@@ -928,9 +935,9 @@ namespace
         if (!m.proto)
             return 0;
         ++g_next;
-        CharacterDatabase.DirectExecute("INSERT INTO `everember_item` (`entry`, `donor`, `look`, `quality`, `boost`, `sell`, `spell`, `trigger`, `cooldown`, `ppm`, `shape`, `pal`, `pals`, `size`, `stats`, `name`, `line`) "
-            "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, '{}', '{}', '{}')", m.entry, m.donor, m.look, m.quality, m.boost, m.sell, m.spell, m.trigger, m.cooldown, m.ppm, m.shape, m.pal, m.pals, m.size,
-            Sql(m.stats), Sql(m.name), Sql(m.flavor));
+        CharacterDatabase.DirectExecute("INSERT INTO `everember_item` (`entry`, `donor`, `look`, `quality`, `boost`, `sell`, `spell`, `trigger`, `cooldown`, `ppm`, `shape`, `pal`, `pals`, `size`, `stats`, `name`, `line`, `origin`, `hero`, `born`) "
+            "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, '{}', '{}', '{}', {}, '{}', {})", m.entry, m.donor, m.look, m.quality, m.boost, m.sell, m.spell, m.trigger, m.cooldown, m.ppm, m.shape, m.pal, m.pals, m.size,
+            Sql(m.stats), Sql(m.name), Sql(m.flavor), m.origin, Sql(m.hero), m.born);
         uint32 const entry = m.entry;
         g_made.emplace(entry, std::move(m));
         return entry;
@@ -938,19 +945,28 @@ namespace
 
     void LoadMade()
     {
-        // what a game master took back is gone everywhere now: bags, banks, mail, auctions
+        // what was taken back or forgotten is gone everywhere now: bags, banks, mail, auctions, the vendors' memory
         static std::string const dead = "IN (SELECT `guid` FROM `item_instance` WHERE `itemEntry` IN (SELECT `entry` FROM `everember_item` WHERE `dead` = 1))";
         CharacterDatabase.DirectExecute("DELETE FROM `character_inventory` WHERE `item` {}", dead);
         CharacterDatabase.DirectExecute("DELETE FROM `mail_items` WHERE `item_guid` {}", dead);
         CharacterDatabase.DirectExecute("DELETE FROM `auctionhouse` WHERE `itemguid` {}", dead);
         CharacterDatabase.DirectExecute("DELETE FROM `guild_bank_item` WHERE `item_guid` {}", dead);
         CharacterDatabase.DirectExecute("DELETE FROM `item_instance` WHERE `itemEntry` IN (SELECT `entry` FROM `everember_item` WHERE `dead` = 1)");
+        CharacterDatabase.DirectExecute("DELETE FROM `recovery_item` WHERE `ItemEntry` IN (SELECT `entry` FROM `everember_item` WHERE `dead` = 1)");
+        if (QueryResult r = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'recovery_item_snapshot'"))
+            g_snapshots = (*r)[0].Get<uint64>() != 0;
+        if (g_snapshots)
+            CharacterDatabase.DirectExecute("DELETE FROM `recovery_item_snapshot` WHERE `item_entry` IN (SELECT `entry` FROM `everember_item` WHERE `dead` = 1)");
 
         std::unique_lock lock(g_madeLock);
         g_made.clear();
         if (QueryResult r = CharacterDatabase.Query("SELECT MAX(`entry`) FROM `everember_item`"); r && !(*r)[0].IsNull())
+        {
             g_next = std::max(g_next, (*r)[0].Get<uint32>() + 1);
-        if (QueryResult r = CharacterDatabase.Query("SELECT `entry`, `donor`, `look`, `quality`, `boost`, `sell`, `spell`, `trigger`, `cooldown`, `ppm`, `shape`, `pal`, `pals`, `size`, `stats`, `name`, `line` FROM `everember_item` WHERE `dead` = 0"))
+            // now nothing points at them: the rows go as well, but for the highest number, so that none is ever given twice
+            CharacterDatabase.DirectExecute("DELETE FROM `everember_item` WHERE `dead` = 1 AND `entry` < {}", g_next - 1);
+        }
+        if (QueryResult r = CharacterDatabase.Query("SELECT `entry`, `donor`, `look`, `quality`, `boost`, `sell`, `spell`, `trigger`, `cooldown`, `ppm`, `shape`, `pal`, `pals`, `size`, `stats`, `name`, `line`, `origin`, `hero`, `born`, `lost` FROM `everember_item` WHERE `dead` = 0"))
             do
             {
                 Field* f = r->Fetch();
@@ -960,6 +976,7 @@ namespace
                 m.cooldown = f[8].Get<uint32>(); m.ppm = f[9].Get<float>(); m.shape = f[10].Get<uint32>();
                 m.pal = f[11].Get<uint32>(); m.pals = f[12].Get<uint8>(); m.size = f[13].Get<float>(); m.stats = f[14].Get<std::string>();
                 m.name = f[15].Get<std::string>(); m.flavor = f[16].Get<std::string>();
+                m.origin = f[17].Get<uint8>(); m.hero = f[18].Get<std::string>(); m.born = f[19].Get<uint32>(); m.lost = f[20].Get<uint32>();
                 uint32 const entry = m.entry;
                 g_made.emplace(entry, std::move(m));
             } while (r->NextRow());
@@ -1664,6 +1681,9 @@ namespace
                 if (!worn.empty())
                     m.flavor += " (Worn:" + worn + ")";
             }
+            m.origin = j.kind == FROM_RELIC ? 1 : 2;
+            m.hero = j.hero.name;
+            m.born = uint32(GameTime::GetGameTime().count());
             entry = Keep(std::move(m));
             if (!entry)
                 return Drop(a.job, "could not keep it");
@@ -1737,39 +1757,42 @@ namespace
         return it != g_made.end() && it->second.dead;
     }
 
-    // `only` = 0: everything there is. The template stays in memory until the restart (mail, auctions and guild banks may
+    // An empty `only`: everything there is. The template stays in memory until the restart (mail, auctions and guild banks may
     // still hold a copy); the next start removes those too. Heroes who are away lose theirs when they log in.
-    uint32 TakeBack(uint32 only)
+    uint32 TakeBack(std::set<uint32> const& only)
     {
         std::vector<uint32> all;
         {
             std::unique_lock lock(g_madeLock);
             for (auto& [entry, m] : g_made)
-                if (!m.dead && (!only || entry == only))
+                if (!m.dead && (only.empty() || only.count(entry)))
                 {
                     m.dead = true;
                     all.push_back(entry);
                 }
         }
-        if (only && all.empty())
+        if (!only.empty() && all.empty())
             return 0;
-        if (only)
-            CharacterDatabase.Execute("UPDATE `everember_item` SET `dead` = 1 WHERE `entry` = {}", only);
+        if (!only.empty())
+            for (uint32 entry : all)
+                CharacterDatabase.Execute("UPDATE `everember_item` SET `dead` = 1 WHERE `entry` = {}", entry);
         else
             CharacterDatabase.Execute("UPDATE `everember_item` SET `dead` = 1");
+        bool books = false;
         for (auto it = g_recipes.begin(); it != g_recipes.end();)
-            if (!only || it->second.entry == only)
+            if (only.empty() || only.count(it->second.entry))
             {
                 CharacterDatabase.Execute("DELETE FROM `everember_recipe` WHERE `recipe` = '{}'", Sql(it->first));
                 CharacterDatabase.Execute("DELETE FROM `everember_known` WHERE `recipe` = '{}'", Sql(it->first));
                 for (auto& [hero, keys] : g_known) keys.erase(it->first);
                 it = g_recipes.erase(it);
+                books = true;
             }
             else
                 ++it;
         // relics that would have become such a thing start over
         for (auto& [item, r] : g_relics)
-            if (r.made && (!only || r.made == only))
+            if (r.made && (only.empty() || only.count(r.made)))
             {
                 r.made = 0;
                 CharacterDatabase.Execute("UPDATE `everember_relic` SET `made` = 0 WHERE `item` = {}", item);
@@ -1777,8 +1800,8 @@ namespace
         for (auto const& [guid, p] : ObjectAccessor::GetPlayers())
             if (p && p->IsInWorld())
             {
-                TakeFrom(p, [only](uint32 entry) { return !only || entry == only; });
-                if (Real(p))
+                TakeFrom(p, [&only](uint32 entry) { return only.empty() || only.count(entry) != 0; });
+                if (books && Real(p))
                 {
                     Send(p, "FORGET");
                     for (std::string const& key : g_known[p->GetGUID().GetCounter()])
@@ -1787,6 +1810,173 @@ namespace
                 }
             }
         return uint32(all.size());
+    }
+
+    // ---- who has what -----------------------------------------------------------------------------------------
+
+    enum Where : uint8 { NOWHERE, WORN, CARRIED, MAIL, AUCTION, GUILD, STORED, SOLD, VEILED };
+    struct Census { uint32 copies = 0, worn = 0, sold = 0; std::map<std::pair<std::string, uint8>, uint32> holders; };
+    using Count = std::unordered_map<uint32, Census>;
+    QueryCallbackProcessor g_queries;                          // world thread
+    std::deque<std::pair<ObjectGuid, std::string>> g_outbox;   // long lists go out a few lines at a time
+
+    void Tally(Count& all, uint32 entry, uint32 count, Where where, std::string const& who)
+    {
+        Census& c = all[entry];
+        (where == SOLD ? c.sold : c.copies) += count;
+        if (where == WORN)
+            c.worn += count;
+        c.holders[{ who, where }] += count;
+    }
+
+    // What lies in the database, and for the people and bots in the world what they really carry: theirs is written down
+    // only now and then.
+    Count Counted(QueryResult rows)
+    {
+        Count all;
+        std::unordered_set<uint32> seen, here;
+        for (auto const& [guid, p] : ObjectAccessor::GetPlayers())
+        {
+            if (!p)
+                continue;
+            here.insert(p->GetGUID().GetCounter());
+            auto one = [&](Item* i)
+            {
+                if (!i || !Ours(i->GetEntry()))
+                    return;
+                seen.insert(i->GetGUID().GetCounter());
+                Tally(all, i->GetEntry(), i->GetCount(), i->IsEquipped() ? WORN : CARRIED, p->GetName());
+            };
+            for (uint8 s = EQUIPMENT_SLOT_START; s < BANK_SLOT_BAG_END; ++s)
+            {
+                Item* i = p->GetItemByPos(INVENTORY_SLOT_BAG_0, s);
+                one(i);
+                if (Bag* bag = i ? i->ToBag() : nullptr)
+                    for (uint32 b = 0; b < bag->GetBagSize(); ++b)
+                        one(bag->GetItemByPos(uint8(b)));
+            }
+        }
+        if (rows)
+            do
+            {
+                Field* f = rows->Fetch();
+                uint32 const guid = f[0].Get<uint32>(), entry = f[1].Get<uint32>(), owner = f[2].Get<uint32>(), count = f[3].Get<uint32>();
+                Where const where = Where(f[4].Get<uint32>());
+                if (where != SOLD && (seen.count(guid) || ((where == WORN || where == CARRIED) && here.count(owner))))
+                    continue;
+                Tally(all, entry, count, where, f[5].Get<std::string>());
+            } while (rows->NextRow());
+        for (auto const& [item, r] : g_relics)
+            if (r.made && Ours(r.made))
+                Tally(all, r.made, 1, VEILED, "");
+        return all;
+    }
+
+    void Survey(std::function<void(Count)> then)
+    {
+        static std::string const range = "BETWEEN " + std::to_string(FIRST_ENTRY) + " AND " + std::to_string(LAST_ENTRY);
+        std::string const sql =
+            "SELECT i.`guid`, i.`itemEntry`, i.`owner_guid`, i.`count`, CAST(CASE WHEN ci.`item` IS NOT NULL THEN IF(ci.`bag` = 0 AND ci.`slot` < 19, 1, 2) "
+            "WHEN mi.`item_guid` IS NOT NULL THEN 3 WHEN ah.`itemguid` IS NOT NULL THEN 4 WHEN gb.`item_guid` IS NOT NULL THEN 5 ELSE 6 END AS UNSIGNED), COALESCE(c.`name`, '') "
+            "FROM `item_instance` i LEFT JOIN `character_inventory` ci ON ci.`item` = i.`guid` LEFT JOIN `mail_items` mi ON mi.`item_guid` = i.`guid` "
+            "LEFT JOIN `auctionhouse` ah ON ah.`itemguid` = i.`guid` LEFT JOIN `guild_bank_item` gb ON gb.`item_guid` = i.`guid` "
+            "LEFT JOIN `characters` c ON c.`guid` = i.`owner_guid` WHERE i.`itemEntry` " + range + " UNION ALL " +
+            (g_snapshots ? "SELECT 0, s.`item_entry`, s.`owner_guid`, s.`item_count`, 7, COALESCE(c.`name`, '') FROM `recovery_item_snapshot` s LEFT JOIN `characters` c ON c.`guid` = s.`owner_guid` WHERE s.`item_entry` " + range
+                         : "SELECT 0, s.`ItemEntry`, s.`Guid`, s.`Count`, 7, COALESCE(c.`name`, '') FROM `recovery_item` s LEFT JOIN `characters` c ON c.`guid` = s.`Guid` WHERE s.`ItemEntry` " + range);
+        g_queries.AddCallback(CharacterDatabase.AsyncQuery(sql).WithCallback([then = std::move(then)](QueryResult rows) { then(Counted(std::move(rows))); }));
+    }
+
+    // A find of one hero comes up for nobody else. When its last copy is sold, thrown away or burnt, it waits for some days,
+    // in case it is bought back, and is then forgotten. What a recipe in somebody's book makes always stays.
+    void Tidy(Count const& all)
+    {
+        std::unordered_set<uint32> written;
+        for (auto const& [key, r] : g_recipes)
+            written.insert(r.entry);
+        uint32 const now = uint32(GameTime::GetGameTime().count());
+        std::set<uint32> gone;
+        {
+            std::unique_lock lock(g_madeLock);
+            for (auto& [entry, m] : g_made)
+            {
+                if (m.dead)
+                    continue;
+                auto it = all.find(entry);
+                bool const kept = written.count(entry) || (it != all.end() && it->second.copies);
+                uint32 const lost = kept ? 0 : m.lost ? m.lost : now;
+                if (lost != m.lost)
+                {
+                    m.lost = lost;
+                    CharacterDatabase.Execute("UPDATE `everember_item` SET `lost` = {} WHERE `entry` = {}", lost, entry);
+                }
+                if (g.forget && lost && now >= lost + g.forget * DAY)
+                    gone.insert(entry);
+            }
+        }
+        if (!gone.empty())
+            LOG_INFO("module", "Everember: {} finds that nobody has any more are forgotten", TakeBack(gone));
+    }
+
+    // 0 a player, 1 may look, 2 may take things back: the same as for the commands
+    uint32 Keeper(Player* p)
+    {
+        uint32 const rank = p->GetSession()->GetSecurity();
+        return rank >= SEC_ADMINISTRATOR ? 2 : rank >= SEC_GAMEMASTER ? 1 : 0;
+    }
+
+    // Every made thing for the game master's window.
+    void SendCensus(ObjectGuid who, Count const& all)
+    {
+        struct Lore { uint32 recipes = 0, known = 0, used = 0; };
+        std::unordered_map<uint32, Lore> lore;
+        std::unordered_map<std::string, uint32> heroes;
+        for (auto const& [hero, keys] : g_known)
+            for (std::string const& key : keys)
+                ++heroes[key];
+        for (auto const& [key, r] : g_recipes)
+        {
+            Lore& l = lore[r.entry];
+            ++l.recipes;
+            l.known = std::max(l.known, heroes[key]);
+            std::istringstream parts(key);
+            std::set<uint32> in;
+            for (std::string part; std::getline(parts, part, '+');)
+                if (uint32 const id = uint32(std::strtoul(part.c_str(), nullptr, 10)); Ours(id))
+                    in.insert(id);
+            for (uint32 id : in)
+                ++lore[id].used;
+        }
+        std::vector<std::string> lines;
+        {
+            std::shared_lock lock(g_madeLock);
+            for (auto const& [entry, m] : g_made)
+            {
+                if (m.dead)
+                    continue;
+                static Census const none;
+                auto it = all.find(entry);
+                Census const& c = it == all.end() ? none : it->second;
+                Lore const& l = lore[entry];
+                std::string holders;
+                uint32 named = 0;
+                for (auto const& [h, count] : c.holders)
+                {
+                    if (++named > 8)
+                        break;
+                    holders += (holders.empty() ? "" : ";") + h.first + ":" + std::to_string(h.second) + ":" + std::to_string(count);
+                }
+                if (named > 8)
+                    holders += ";+:0:" + std::to_string(c.holders.size() - 8);
+                std::ostringstream o;
+                o << "GMI\t" << entry << '\t' << m.look << '\t' << m.quality << '\t' << (l.recipes ? 3 : m.origin) << '\t' << m.hero << '\t' << m.born << '\t' << m.lost << '\t'
+                  << c.copies << '\t' << c.worn << '\t' << c.sold << '\t' << l.known << '\t' << l.used << '\t' << holders << '\t' << m.name;
+                lines.push_back(o.str());
+            }
+        }
+        g_outbox.emplace_back(who, "GMSTART\t" + std::to_string(lines.size()) + "\t" + std::to_string(g.forget) + "\t" + std::to_string(uint32(GameTime::GetGameTime().count())));
+        for (std::string& line : lines)
+            g_outbox.emplace_back(who, std::move(line));
+        g_outbox.emplace_back(who, "GMEND");
     }
 
     // ---- wonders while worn -----------------------------------------------------------------------------------
@@ -2019,10 +2209,31 @@ namespace
         if (what == "HELLO")
         {
             Send(p, std::string("HELLO\t") + (g.reliquary ? "1" : "0") + "\t" + std::to_string(ASH) + "\t" + std::to_string(MAX_ASH) + "\t" +
-                std::to_string(Embers(p->GetGUID().GetCounter())) + "\t" + std::to_string(g.most) + "\t" + std::to_string(g.gentle) + "\t" + std::to_string(g.blazing));
+                std::to_string(Embers(p->GetGUID().GetCounter())) + "\t" + std::to_string(g.most) + "\t" + std::to_string(g.gentle) + "\t" + std::to_string(g.blazing) + "\t" + std::to_string(Keeper(p)));
             for (std::string const& key : g_known[p->GetGUID().GetCounter()])
                 if (g_recipes.count(key))
                     SendBook(p, key);
+        }
+        else if (what == "GM" && Keeper(p))
+        {
+            // GM LIST, GM DEL <number> ...
+            std::string word;
+            in >> word;
+            ObjectGuid const who = p->GetGUID();
+            if (word == "LIST")
+                Survey([who](Count all) { Tidy(all); SendCensus(who, all); });
+            else if (word == "DEL" && Keeper(p) == 2)
+            {
+                std::set<uint32> which;
+                for (uint32 entry = 0; in >> entry;)
+                    if (Ours(entry))
+                        which.insert(entry);
+                if (which.empty())   // an empty set would mean everything
+                    return;
+                uint32 const count = TakeBack(which);
+                LOG_INFO("module", "Everember: {} took {} made items back", p->GetName(), count);
+                Send(p, "GMGONE\t" + std::to_string(count));
+            }
         }
         else if (what == "LAY")
         {
@@ -2082,7 +2293,7 @@ namespace
         {
             if (n.what == Note::TAKE)   // a game master's word, maybe from the console
             {
-                uint32 const count = TakeBack(n.creature);
+                uint32 const count = TakeBack(n.creature ? std::set<uint32>{ n.creature } : std::set<uint32>());
                 LOG_INFO("module", "Everember: {} made items taken back", count);
                 if (Player* gm = ObjectAccessor::FindPlayer(n.hero))
                     Say(gm, std::to_string(count) + (count == 1 ? " item is" : " items are") + " gone, with every copy and recipe. Heroes who are away lose theirs at login; mail, auctions and guild banks are cleaned at the next start.");
@@ -2117,6 +2328,13 @@ namespace
         }
         for (Answer const& a : answers)
             Answered(a);
+        g_queries.ProcessReadyCallbacks();
+        for (uint32 i = 0; i < 40 && !g_outbox.empty(); ++i)
+        {
+            if (Player* p = ObjectAccessor::FindPlayer(g_outbox.front().first))
+                Send(p, g_outbox.front().second);
+            g_outbox.pop_front();
+        }
         uint32 const now = uint32(GameTime::GetGameTime().count());
         std::vector<uint32> late;
         for (auto const& [id, j] : g_jobs)
@@ -2182,6 +2400,7 @@ public:
         g.coreBoss = sConfigMgr->GetOption<float>("Everember.Core.Boss", 2.0f);
         g.coreSaga = sConfigMgr->GetOption<bool>("Everember.Core.Saga", true);
         g.perMinute = sConfigMgr->GetOption<uint32>("Everember.PerMinute", 6);
+        g.forget = std::min<uint32>(sConfigMgr->GetOption<uint32>("Everember.Forget.Days", 14), 3650);
         g.tone = sConfigMgr->GetOption<std::string>("Everember.Tone", "a dry, dark sense of humour now and then");
     }
 
@@ -2227,10 +2446,15 @@ public:
             _wonders = 0;
             Wonders();
         }
+        if ((_tidy += diff) >= 6 * HOUR * IN_MILLISECONDS)
+        {
+            _tidy = 0;
+            Survey([](Count all) { Tidy(all); });
+        }
     }
 
 private:
-    uint32 _wonders = 0;
+    uint32 _wonders = 0, _tidy = (6 * HOUR - 2 * MINUTE) * IN_MILLISECONDS;   // the first time two minutes after the start
 };
 
 class EveremberPlayer : public PlayerScript
