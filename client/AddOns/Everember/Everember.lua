@@ -56,6 +56,7 @@ local function Clear(p) p.bag, p.slot, p.id, p.link = nil, nil, nil, nil end
 
 local function Lay(bag, slot, into)
   if burning then return end
+  if bag < 0 or bag > 4 then UIErrorsFrame:AddMessage("Only things you carry.", 1, 0.5, 0.3) return end
   local link = GetContainerItemLink(bag, slot)
   if not link then return end
   local _, count = GetContainerItemInfo(bag, slot)
@@ -79,16 +80,47 @@ local function Lay(bag, slot, into)
 end
 E.Lay = Lay
 
--- the cursor only says which item it carries; where it came from is remembered here
-local fromBag, fromSlot
-hooksecurefunc("PickupContainerItem", function(bag, slot) if CursorHasItem() then fromBag, fromSlot = bag, slot end end)
+-- the cursor only says which item it carries; where it came from is remembered here. What is on the cursor is locked where it
+-- lies, so a place remembered from an earlier drag is not taken for this one.
+local fromBag, fromSlot, fromWorn, undress
+hooksecurefunc("PickupContainerItem", function(bag, slot) if CursorHasItem() then fromBag, fromSlot, fromWorn = bag, slot, nil end end)
+hooksecurefunc("PickupInventoryItem", function(slot) if CursorHasItem() then fromBag, fromSlot, fromWorn = nil, nil, slot end end)
 local function DropHere(into)
-  if CursorHasItem() and fromBag then
+  if not CursorHasItem() then return end
+  if burning then return true end
+  local _, id = GetCursorInfo()
+  local function Same(link) return link and tonumber(link:match("item:(%d+)")) == id end
+  if fromBag and Same(GetContainerItemLink(fromBag, fromSlot)) and select(3, GetContainerItemInfo(fromBag, fromSlot)) then
     local bag, slot = fromBag, fromSlot
     ClearCursor()
     Lay(bag, slot, into)
-    return true
+  elseif fromWorn and fromWorn >= 1 and fromWorn <= 19 and Same(GetInventoryItemLink("player", fromWorn)) and IsInventoryItemLocked(fromWorn) then
+    -- worn or wielded: off into a free place of the bags first; it is laid in as soon as it has arrived there
+    for bag = 0, 4 do
+      if select(2, GetContainerNumFreeSlots(bag)) == 0 then
+        for slot = 1, GetContainerNumSlots(bag) do
+          if not GetContainerItemLink(bag, slot) then
+            undress = { bag = bag, slot = slot, id = id, into = into }
+            PickupContainerItem(bag, slot)
+            return true
+          end
+        end
+      end
+    end
+    ClearCursor()
+    UIErrorsFrame:AddMessage("You wear that, and your bags are full.", 1, 0.5, 0.3)
+  else
+    ClearCursor()
+    UIErrorsFrame:AddMessage("Only things you carry or wear.", 1, 0.5, 0.3)
   end
+  return true
+end
+local function Undressed()
+  local u = undress
+  local link = u and GetContainerItemLink(u.bag, u.slot)
+  if not link then return end
+  undress = nil
+  if tonumber(link:match("item:(%d+)")) == u.id then Lay(u.bag, u.slot, u.into) end
 end
 -- Alt-click in the bags lays a thing in while the window is open
 hooksecurefunc("ContainerFrameItemButton_OnModifiedClick", function(self)
@@ -124,7 +156,9 @@ for i, at in ipairs({ { 394, 274 }, { 640, 530 }, { 394, 786 }, { 148, 530 } }) 
       GameTooltip:SetBagItem(self.bag, self.slot)
       GameTooltip:AddLine("Click to take it out.", 0.7, 0.7, 0.7)
     else
-      GameTooltip:AddLine("Drag something here, or Alt-click it in your bags.", 1, 1, 1, true)
+      GameTooltip:AddLine("Drag something here, or Alt-click it in your bags. What you wear is taken off for it.", 1, 1, 1, true)
+      if self.need:IsShown() then GameTooltip:AddLine("It glows: something has to go in before you can combine.", 1, 0.6, 0.25, true)
+      else GameTooltip:AddLine("This one may stay empty.", 0.5, 0.8, 0.5, true) end
       GameTooltip:AddLine("Two things are enough, four are the most. Which place and which order makes no difference.", 1, 0.82, 0, true)
       GameTooltip:AddLine("What you lay in is used up when something comes of it.", 0.7, 0.7, 0.7, true)
     end
@@ -351,7 +385,7 @@ function Redraw()
     go.text:SetText("Combine")
     local low = E.embers < Cost()
     if n >= 2 and not low then go:Enable() go.text:SetTextColor(1, 0.87, 0.56) else go:Disable() go.text:SetTextColor(0.6, 0.5, 0.35) end
-    word:SetText(low and ("|cffff7040The fire is too low.|r " .. Cost() .. " embers are needed.") or E.word or (n < 2 and "Lay in two to four things." or Shape()))
+    word:SetText(low and ("|cffff7040The fire is too low.|r " .. Cost() .. " embers are needed.") or E.word or (n < 2 and (n == 0 and "Two things are needed: the glowing places.\nThe other two may stay empty." or "One more is needed. The other places may stay empty.") or Shape()))
   end
 end
 E.Redraw = Redraw
@@ -459,7 +493,7 @@ ev:SetScript("OnEvent", function(self, event, prefix, text, channel, sender)
     local t = { strsplit("\t", text) }
     if on[t[1]] then on[t[1]](unpack(t, 2)) end
   elseif event == "BAG_UPDATE" then
-    if f:IsShown() and not burning then Check() Redraw() end
+    if f:IsShown() and not burning then Check() Undressed() Redraw() end
   elseif not self.asked then
     self.asked, self.wait = true, 3
     self:SetScript("OnUpdate", function(s, dt)
@@ -512,7 +546,7 @@ function E.Toggle()
   Redraw()
 end
 f:SetScript("OnShow", function() PlaySound("igCharacterInfoOpen") if not IsBagOpen(0) then OpenAllBags() end end)
-f:SetScript("OnHide", function() PlaySound("igCharacterInfoClose") end)
+f:SetScript("OnHide", function() undress = nil PlaySound("igCharacterInfoClose") end)
 SLASH_EVEREMBER1, SLASH_EVEREMBER2 = "/reliquary", "/everember"
 SlashCmdList.EVEREMBER = E.Toggle
 

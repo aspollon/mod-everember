@@ -6,7 +6,8 @@ Things that were never in the game, for a Conquest of Azeroth server (AzerothCor
 creature, this place, for your class. A few seconds later you can unveil it with a right-click.
 
 **The Everember Reliquary.** Every character owns it: the button on the minimap, or `/reliquary`. Lay in two to four things,
-anything but quest items, mounts and companions.
+anything but quest items, mounts and companions. Two are needed, so two places glow until something lies there. What you
+wear or wield is taken off when you drag it in.
 
 Order and place make no difference. If something to wear or to wield is among them, the finest of those pieces says what kind
 of thing comes out: a staff and a piece of meat make a staff. If nothing of that sort went in, it becomes jewellery, a cloak,
