@@ -17,6 +17,7 @@
 #include "Chat.h"
 #include "CoaChatBridge.h"
 #include "CraftLink.h"
+#include "SagaWeapon.h"
 #include "CommandScript.h"
 #include "Config.h"
 #include "AsyncCallbackProcessor.h"
@@ -1828,6 +1829,94 @@ namespace
         return uint32(all.size());
     }
 
+    // ---- the weapon that grows with a saga (mod-personal-journey asks for it) -------------------------------------
+
+    // The kind of weapon a hero goes by: what they hold now, else one they can wield and whose makers meant their kind.
+    SlotKey SagaKind(Player* p, Hero const& h)
+    {
+        if (Item* now = p->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
+            if (auto it = g_gear.find(KeyOf(now->GetTemplate())); it != g_gear.end() && it->second.size() >= 3 && now->GetTemplate()->Class == ITEM_CLASS_WEAPON)
+                return it->first;
+        std::vector<SlotKey> can;
+        for (auto const& [key, v] : g_gear)
+            if (key >> 16 == ITEM_CLASS_WEAPON && v.size() >= 10 && Suits(h, v.front()) && (key & 255) != INVTYPE_WEAPONOFFHAND &&
+                std::any_of(v.begin(), v.end(), [&h](ItemTemplate const* t) { return t->StatsCount && StatsSuit(h, t); }))
+                can.push_back(key);
+        std::sort(can.begin(), can.end());
+        return can.empty() ? 0 : Pick(can);
+    }
+
+    std::string SagaKindWord(Player* p)
+    {
+        if (!g.on || !Real(p))
+            return "";
+        SlotKey const key = SagaKind(p, HeroOf(p));
+        auto it = g_gear.find(key);
+        return key && it != g_gear.end() ? KindWord(it->second.front()) : "";
+    }
+
+    uint32 ForgeSaga(Player* p, std::string const& name, std::string const& line, std::string const& power, uint32 quality, uint32 before)
+    {
+        if (!g.on || !Real(p) || name.size() < 3)
+            return 0;
+        Hero const h = HeroOf(p);
+        ItemTemplate const* old = before ? sObjectMgr->GetItemTemplate(before) : nullptr;
+        SlotKey const key = old ? KeyOf(old) : SagaKind(p, h);
+        Draft d;
+        d.quality = std::clamp<uint32>(quality, ITEM_QUALITY_NORMAL, ITEM_QUALITY_EPIC);
+        if (!key || (!PickDonor(d, h, key, h.level, true) && !PickDonor(d, h, key, h.level, false)))
+            return 0;
+        // plain at first, grander each time: a look of the quality it has now
+        std::vector<ItemTemplate const*> looks;
+        for (ItemTemplate const* t : g_gear[key])
+            if (t->Quality == d.quality && t->ItemLevel <= Highest(h.level) + d.quality * 12 && (!old || t->DisplayInfoID != old->DisplayInfoID))
+                looks.push_back(t);
+        Made m;
+        m.name = Clean(name, 48);
+        m.flavor = Clean(line, 160);
+        m.donor = d.donor->ItemId;
+        m.look = looks.empty() ? d.donor->ItemId : Pick(looks)->ItemId;
+        m.quality = d.quality;
+        m.boost = d.boost;
+        if (d.quality >= ITEM_QUALITY_UNCOMMON)
+        {
+            uint32 const body = d.donor->InventoryType == INVTYPE_RANGED || d.donor->InventoryType == INVTYPE_RANGEDRIGHT || (h.stats & 1) ? uint32(ITEM_MOD_AGILITY)
+                              : (h.stats & 4) ? uint32(ITEM_MOD_INTELLECT) : uint32(ITEM_MOD_STRENGTH);
+            m.stats = std::to_string((h.stats & 4) && !(h.stats & 3) ? uint32(ITEM_MOD_INTELLECT) : body) + "," + std::to_string(uint32(ITEM_MOD_STAMINA));
+            if (d.quality >= ITEM_QUALITY_RARE)
+                m.stats += "," + std::to_string(uint32((h.stats & 4) && !(h.stats & 3) ? ITEM_MOD_SPELL_POWER : ITEM_MOD_CRIT_RATING));
+        }
+        if (!power.empty() && d.quality >= ITEM_QUALITY_RARE)
+            if (SpellInfo const* spell = FindSpell(power, h.level))
+            {
+                m.spell = int32(spell->Id);
+                m.trigger = ITEM_SPELLTRIGGER_ON_USE;
+                m.cooldown = 90 * IN_MILLISECONDS;
+            }
+        m.origin = 1;
+        m.hero = h.name;
+        m.born = uint32(GameTime::GetGameTime().count());
+        uint32 const entry = Keep(std::move(m));
+        if (!entry)
+            return 0;
+        bool const held = before && p->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) &&
+                          p->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND)->GetEntry() == before;
+        if (before && Ours(before))
+            TakeFrom(p, [before](uint32 e) { return e == before; });
+        Give(p, entry, 1, h.guid);
+        if (held && !p->IsInCombat())   // it was in the hero's hand: there it goes back
+            if (Item* now = p->GetItemByEntry(entry))
+            {
+                uint16 dest = 0;
+                if (p->CanEquipItem(NULL_SLOT, dest, now, false) == EQUIP_ERR_OK && !p->GetItemByPos(dest))
+                {
+                    p->RemoveItem(now->GetBagSlot(), now->GetSlot(), true);
+                    p->EquipItem(dest, now, true);
+                }
+            }
+        return entry;
+    }
+
     // ---- who has what -----------------------------------------------------------------------------------------
 
     enum Where : uint8 { NOWHERE, WORN, CARRIED, MAIL, AUCTION, GUILD, STORED, SOLD, VEILED };
@@ -2452,7 +2541,11 @@ public:
     void OnStartup() override
     {
         if (g.on)
+        {
             Index();
+            SagaWeapon::Forge() = ForgeSaga;
+            SagaWeapon::Kind() = SagaKindWord;
+        }
         CoaChatBridge::Listeners().push_back(SagaEnded);
     }
 

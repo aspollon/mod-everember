@@ -63,3 +63,9 @@ you while you wear it, a creature's shape, any fair spell in the game, a change 
 
 Characters who are offline lose deleted items when they log in; mail, auctions and guild banks are cleaned at the next start.
 Do not remove the module while people carry made items: the server deletes items it does not know.
+
+## The weapon that grows
+
+With [mod-personal-journey](https://github.com/aspollon/mod-personal-journey) a saga may turn on a single weapon: it comes
+to the hero plain and worn, in the kind they fight with, and is forged anew at the end of every act - finer, fit for the
+level they have by then - until it is epic and holds a power of its own. Its name stays from first to last.
